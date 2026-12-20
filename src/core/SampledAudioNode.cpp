@@ -18,6 +18,10 @@
 #include "concurrentqueue/concurrentqueue.h"
 #include "libsamplerate/include/samplerate.h"
 
+#include <algorithm>
+#include <array>
+#include <cstring>
+
 using namespace lab;
 
 namespace lab {
@@ -50,29 +54,41 @@ namespace lab {
 
     struct SampledAudioNode::Scheduled
     {
-        double when;          // in context temporal frame
+        double when;          // in seconds on the context's clock; see relative
         int32_t grain_start;  // in source bus temporal frame
         int32_t grain_end;
         int32_t cursor;
         int loopCount;        // -1 means forever, 0 means play once, 1 means repeat once -2 is a sentinel value meaning clear the schedule
         std::shared_ptr<AudioBus> sourceBus;
         std::vector<std::shared_ptr<SRC_Resampler>> resampler; // there is one resampler per source channel
+        bool relative = false;   // when counts from the quantum that dequeues the request
+        int64_t start_frame = 0; // when, in context sample frames. Set on the render thread
     };
 
     struct SampledAudioNode::Internals
     {
-        explicit Internals(AudioContext& ac_)
-        : greatest_cursor(-1)
-        , ac(ac_.audioContextInterface())
-        {
-        }
-        ~Internals() = default;
         moodycamel::ConcurrentQueue<Scheduled> incoming;
         std::vector<Scheduled> scheduled;
         int32_t greatest_cursor = -1;
-        std::weak_ptr<AudioContext::AudioContextInterface> ac;
         bool bus_setting_updated = false;
+
+        void enqueue(double when, bool relative, int32_t grain_start, int32_t grain_end, int loopCount)
+        {
+            Scheduled s {when, grain_start, grain_end, grain_start, loopCount};
+            s.relative = relative;
+            incoming.enqueue(std::move(s));
+        }
     };
+
+    // Round to the nearest frame, as AudioNodeScheduler does. A time in the past means now.
+    static int64_t secondsToFrame(double seconds, double sampleRate)
+    {
+        const double frame = seconds * sampleRate + 0.5;
+        if (!(frame > 0))
+            return 0;
+        // far beyond any context's lifetime, with room left to add the current frame
+        return static_cast<int64_t>(std::min(frame, 4.0e18));
+    }
 
     static AudioParamDescriptor s_saParams[] = {
         {"playbackRate", "RATE",  1.0, 0.0, 1024.},
@@ -89,7 +105,7 @@ namespace lab {
 
     SampledAudioNode::SampledAudioNode(AudioContext& ac)
     : AudioScheduledSourceNode(ac, *desc())
-    , _internals(new Internals(ac))
+    , _internals(new Internals)
     {
         m_sourceBus = setting("sourceBus");
         m_playbackRate = param("playbackRate");
@@ -135,55 +151,37 @@ namespace lab {
         setBus(sourceBus);
     }
 
-    void SampledAudioNode::start(float when)
+    void SampledAudioNode::start(double when)
     {
         std::shared_ptr<AudioBus> bus = m_pendingSourceBus;
         if (!bus)
             return;
-
-        auto ac = _internals->ac.lock();
-        if (!ac)
-            return;
-
-        when = static_cast<float>(when - ac->currentTime());
 
         if (!isPlayingOrScheduled())
             _self->_scheduler.start(0.);
 
-        _internals->incoming.enqueue({when, 0, bus->length(), 0, 0});
+        _internals->enqueue(when, false, 0, bus->length(), 0);
         initialize();
     }
 
-    void SampledAudioNode::start(float when, int loopCount)
+    void SampledAudioNode::start(double when, int loopCount)
     {
         std::shared_ptr<AudioBus> bus = m_pendingSourceBus;
         if (!bus)
             return;
-
-        auto ac = _internals->ac.lock();
-        if (!ac)
-            return;
-
-        when = static_cast<float>(when - ac->currentTime());
 
         if (!isPlayingOrScheduled())
             _self->_scheduler.start(0.);
 
-        _internals->incoming.enqueue({when, 0, bus->length(), 0, loopCount});
+        _internals->enqueue(when, false, 0, bus->length(), loopCount);
         initialize();
     }
 
-    void SampledAudioNode::start(float when, float grainOffset, int loopCount)
+    void SampledAudioNode::start(double when, float grainOffset, int loopCount)
     {
         std::shared_ptr<AudioBus> bus = m_pendingSourceBus;
         if (!bus)
             return;
-
-        auto ac = _internals->ac.lock();
-        if (!ac)
-            return;
-
-        when = static_cast<float>(when - ac->currentTime());
 
         if (!isPlayingOrScheduled())
             _self->_scheduler.start(0.);
@@ -193,24 +191,16 @@ namespace lab {
         int32_t grainEnd = bus->length();
         if (grainStart < grainEnd)
         {
-            _internals->incoming.enqueue({when,
-                                          grainStart, grainEnd, grainStart,
-                                          loopCount});
+            _internals->enqueue(when, false, grainStart, grainEnd, loopCount);
         }
         initialize();
     }
 
-    void SampledAudioNode::start(float when, float grainOffset, float grainDuration, int loopCount)
+    void SampledAudioNode::start(double when, float grainOffset, float grainDuration, int loopCount)
     {
         std::shared_ptr<AudioBus> bus = m_pendingSourceBus;
         if (!bus)
             return;
-
-        auto ac = _internals->ac.lock();
-        if (!ac)
-            return;
-
-        when = static_cast<float>(when - ac->currentTime());
 
         if (!isPlayingOrScheduled())
             _self->_scheduler.start(0.);
@@ -222,14 +212,12 @@ namespace lab {
             grainEnd = bus->length() - grainStart;
         if (grainStart < grainEnd)
         {
-            _internals->incoming.enqueue({when,
-                                          grainStart, grainEnd, grainStart,
-                                          loopCount});
+            _internals->enqueue(when, false, grainStart, grainEnd, loopCount);
         }
         initialize();
     }
 
-    void SampledAudioNode::schedule(float when)
+    void SampledAudioNode::schedule(double when)
     {
         if (!isPlayingOrScheduled()) {
             _self->_scheduler.start(0.);
@@ -237,33 +225,33 @@ namespace lab {
 
         std::shared_ptr<AudioBus> bus = m_pendingSourceBus;
         if (bus) {
-            _internals->incoming.enqueue({when, 0, bus->length(), 0, 0});
+            _internals->enqueue(when, true, 0, bus->length(), 0);
         }
         else {
             if (_internals->bus_setting_updated)
-                _internals->incoming.enqueue({when, 0, m_sourceBus->valueBus()->length(), 0, 0});
+                _internals->enqueue(when, true, 0, m_sourceBus->valueBus()->length(), 0);
         }
 
         initialize();
     }
 
-    void SampledAudioNode::schedule(float when, int loopCount)
+    void SampledAudioNode::schedule(double when, int loopCount)
     {
         if (!isPlayingOrScheduled())
             _self->_scheduler.start(0.);
 
         std::shared_ptr<AudioBus> bus = m_pendingSourceBus;
         if (bus)
-            _internals->incoming.enqueue({when, 0, bus->length(), 0, loopCount});
+            _internals->enqueue(when, true, 0, bus->length(), loopCount);
         else {
             if (_internals->bus_setting_updated)
-                _internals->incoming.enqueue({when, 0, m_sourceBus->valueBus()->length(), 0, loopCount});
+                _internals->enqueue(when, true, 0, m_sourceBus->valueBus()->length(), loopCount);
         }
         
         initialize();
     }
 
-    void SampledAudioNode::schedule(float when, float grainOffset, int loopCount)
+    void SampledAudioNode::schedule(double when, float grainOffset, int loopCount)
     {
         if (!isPlayingOrScheduled())
             _self->_scheduler.start(0.);
@@ -275,16 +263,14 @@ namespace lab {
             int32_t grainEnd = bus->length();
             if (grainStart < grainEnd)
             {
-                _internals->incoming.enqueue({when,
-                                              grainStart, grainEnd, grainStart,
-                                              loopCount});
+                _internals->enqueue(when, true, grainStart, grainEnd, loopCount);
             }
         }
 
         initialize();
     }
 
-    void SampledAudioNode::schedule(float when, float grainOffset, float grainDuration, int loopCount)
+    void SampledAudioNode::schedule(double when, float grainOffset, float grainDuration, int loopCount)
     {
         if (!isPlayingOrScheduled())
             _self->_scheduler.start(0.);
@@ -298,9 +284,7 @@ namespace lab {
                 grainEnd = bus->length() - grainStart;
             if (grainStart < grainEnd)
             {
-                _internals->incoming.enqueue({when,
-                                              grainStart, grainEnd, grainStart,
-                                              loopCount});
+                _internals->enqueue(when, true, grainStart, grainEnd, loopCount);
             }
         }
         
@@ -397,13 +381,13 @@ namespace lab {
                         src_data->input_frames = remainder;
                         std::array<float, AudioNode::ProcessingSizeInFrames> buff;
                         src_data->data_out = buff.data();
-                        src_data->output_frames = AudioNode::ProcessingSizeInFrames;
+                        src_data->output_frames = count;
                         src_data->src_ratio = 1. / rate;
                         src_data->end_of_input = ending ? 1 : 0;
                         src_process(schedule.resampler[i]->sampler, src_data);
-                        VectorMath::vadd(buff.data(), 1, buffer + write_index, 1, buffer + write_index, 1, count);
                         src_increment = static_cast<int>(src_data->input_frames_used);
                         dst_increment = static_cast<int>(src_data->output_frames_gen);
+                        VectorMath::vadd(buff.data(), 1, buffer + write_index, 1, buffer + write_index, 1, dst_increment);
                     }
                     schedule.cursor += src_increment;
                     write_index += dst_increment;
@@ -412,19 +396,9 @@ namespace lab {
 
                     if (ending)
                     {
-                        if (write_index < AudioNode::ProcessingSizeInFrames) {
-                            // if the buffer didn't fully fill the buffer, at the end, zero out the remainder
-                            /// @TODO should lerp the end value to zero over a 10ms tail period.
-                            /// Going to assume the source data doesn't end with a non-zero value for now.
-                            for (int i = 0; i < srcChannelCount; ++i)
-                            {
-                                SRC_DATA * src_data = &schedule.resampler[i]->data;
-                                float* buffer = dstBus->channel(i)->mutableData();
-                                for (int j = write_index; j < AudioNode::ProcessingSizeInFrames; ++j)
-                                    buffer[j] = 0.f;
-                            }
-                        }
-
+                        // The rest of the bus is already zero, or holds other scheduled instances.
+                        /// @TODO should lerp the end value to zero over a 10ms tail period.
+                        /// Going to assume the source data doesn't end with a non-zero value for now.
                         schedule.cursor = schedule.grain_start; // reset to start
 
                         if (schedule.loopCount > 0)
@@ -488,6 +462,9 @@ namespace lab {
                 }
                 else if (srcBus)
                 {
+                    s.start_frame = secondsToFrame(s.when, ac->sampleRate());
+                    if (s.relative)
+                        s.start_frame += static_cast<int64_t>(ac->currentSampleFrame());
                     _internals->scheduled.push_back(s);
                     if (diagnosing_silence)
                         ac->diagnosed_silence("SampledAudioNode::push_back schedule");
@@ -518,28 +495,28 @@ namespace lab {
             dstBus = output(0)->bus(r);
         }
 
-        // compute the frame timing in samples and seconds
-        uint64_t quantumStartFrame = r.context()->currentSampleFrame();
-        uint64_t quantumEndFrame = quantumStartFrame + AudioNode::ProcessingSizeInFrames;
-        double quantumDuration = static_cast<double>(AudioNode::ProcessingSizeInFrames) / r.context()->sampleRate();
-        double quantumStartTime = r.context()->currentTime();
-        double quantumEndTime = quantumStartTime + quantumDuration;
+        const int64_t quantumStartFrame = static_cast<int64_t>(ac->currentSampleFrame());
 
         // is anything playing in this quantum?
         for (int i = 0; i < schedule_count; ++i)
         {
             Scheduled& s = _internals->scheduled.at(i);
-            if (s.when < quantumDuration)   // has s.when counted down to within this quantum?
+            const int64_t offset = std::max<int64_t>(0, s.start_frame - quantumStartFrame);
+            if (offset < AudioNode::ProcessingSizeInFrames)
             {
-                int32_t offset = (s.when < quantumStartTime) ? 0 : static_cast<int32_t>(s.when * r.context()->sampleRate());
-                renderSample(r, s, (size_t) offset, AudioNode::ProcessingSizeInFrames);
+                renderSample(r, s, static_cast<size_t>(offset), AudioNode::ProcessingSizeInFrames);
                 output(0)->bus(r)->clearSilentFlag();
                 if (s.cursor > _internals->greatest_cursor)
                     _internals->greatest_cursor = s.cursor;
             }
+        }
 
-            // keep counting the scheduled item down
-            s.when -= quantumDuration;
+        // A stop can fall within this quantum. Silence what was rendered after it.
+        const int renderEnd = _self->_scheduler._renderOffset + _self->_scheduler._renderLength;
+        if (renderEnd < framesToProcess)
+        {
+            for (int i = 0; i < dstChannelCount; ++i)
+                memset(dstBus->channel(i)->mutableData() + renderEnd, 0, sizeof(float) * (framesToProcess - renderEnd));
         }
 
         // retire any schedules whose loopcount is -2, which means that renderSample signalled a finish
