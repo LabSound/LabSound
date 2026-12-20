@@ -99,7 +99,10 @@ namespace lab {
     
     AudioNodeDescriptor * SampledAudioNode::desc()
     {
-        static AudioNodeDescriptor d = {s_saParams, s_saSettings, 2};
+        // One channel until there is a bus to play. A silent source that counted as stereo would
+        // turn a mono mix stereo for a quantum each time one was connected, which changes the
+        // level of whatever is already playing through a panner.
+        static AudioNodeDescriptor d = {s_saParams, s_saSettings, 1};
         return &d;
     }
 
