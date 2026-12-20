@@ -31,13 +31,13 @@ public:
                _self->_scheduler._playbackState <= SchedulingState::STOPPING;
     }
 
-    // Start time, measured as seconds from the current epochal time
-    void start(float when) { _self->_scheduler.start(when); }
+    // Start time, in seconds on the context's clock
+    void start(double when) { _self->_scheduler.start(when); }
 
     uint64_t startWhen() const { return _self->_scheduler._startWhen; }
 
-    // Stop time, measured as seconds from the current epochal time
-    void stop(float when) { _self->_scheduler.stop(when); }
+    // Stop time, in seconds on the context's clock
+    void stop(double when) { _self->_scheduler.stop(when); }
 
     SchedulingState playbackState() const { return _self->_scheduler._playbackState; }
     bool hasFinished() const { return _self->_scheduler.hasFinished(); }
