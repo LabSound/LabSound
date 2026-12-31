@@ -40,3 +40,18 @@ add_test(NAME audio_texture_cli_parity_test
         "-DINPUT=${LABSOUND_ROOT}/assets/samples/sin440-22050.wav"
         "-DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/audio_texture_cli_parity"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/audio_texture_cli_parity.cmake")
+
+add_executable(pwm_node_test pwm_node_test.cpp)
+target_include_directories(pwm_node_test PRIVATE
+    "${LABSOUND_ROOT}/include"
+    "${LABSOUND_ROOT}/third_party")
+target_link_libraries(pwm_node_test PRIVATE LabSound)
+if(APPLE)
+    target_link_libraries(pwm_node_test PRIVATE
+        "-framework Accelerate" "-framework AudioToolbox"
+        "-framework CoreAudio" "-framework AudioUnit")
+endif()
+target_compile_features(pwm_node_test PRIVATE cxx_std_17)
+set_target_properties(pwm_node_test PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+add_test(NAME pwm_node_test COMMAND pwm_node_test)
