@@ -6,6 +6,7 @@
 
 #include "LabSound/core/AudioContext.h"
 #include "LabSound/core/AudioNode.h"
+#include "LabSound/extended/AudioTexture.h"
 
 #include <memory>
 #include <mutex>
@@ -82,6 +83,10 @@ public:
     // linear so event magnitudes remain faithful). gamma > 1 brightens dim colors
     // while staying near-linear at mid/high values; 1.0 disables it.
     void setColorGamma(float gamma);
+
+    // Builds time-aligned per-column analysis + RGB pixels from the recorded
+    // band streams using the shared AudioTexture utility.
+    AudioTextureData createTextureData() const;
 
     // writes an 8-bit sRGB PNG; returns true on success
     bool writePNG(const std::string & filename);

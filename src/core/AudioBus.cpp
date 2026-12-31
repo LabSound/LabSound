@@ -797,19 +797,20 @@ std::unique_ptr<AudioBus> AudioBus::createByMixingToMono(const AudioBus * source
             std::unique_ptr<AudioBus> destinationBus(new AudioBus(Channels::Mono, n));
             float * destination = destinationBus->channel(0)->mutableData();
 
-            // Do the mono mixdown.
-            for (int i = 0; i < n; ++i)
+            // Do the mono mixdown: sum the same sample index across channels.
+            for (int j = 0; j < m; ++j)
             {
-                destination[i] = 0.0;
-
-                for (int j = 0; j < m; ++j)
+                const float * source = sourceBus->channel(j)->data();
+                for (int i = 0; i < n; ++i)
                 {
-                    const float * source = sourceBus->channel(j)->data();
-                    destination[j] += source[j];
+                    if (j == 0)
+                        destination[i] = source[i];
+                    else
+                        destination[i] += source[i];
                 }
-
-                destination[i] /= m;
             }
+            for (int i = 0; i < n; ++i)
+                destination[i] /= static_cast<float>(m);
 
             destinationBus->clearSilentFlag();
             destinationBus->setSampleRate(sourceBus->sampleRate());

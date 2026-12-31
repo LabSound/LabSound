@@ -159,7 +159,9 @@ HRTFDatabaseLoader::~HRTFDatabaseLoader()
 
     ASSERT(this == s_loader);
 
-    //s_loader = nullptr; //.reset(db) creates new loader before calling this destructor
+    // Clear the process-wide convenience pointer when the loader is destroyed;
+    // a later AudioContext/loadHrtfDatabase() must not dereference freed memory.
+    s_loader = nullptr;
 }
 
 // Asynchronously load the database in this thread.

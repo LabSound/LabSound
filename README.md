@@ -64,6 +64,12 @@ cmake -DCMAKE_INSTALL_PREFIX=../../labsound-distro ..
 cmake --build . --target install --config Release
 ```
 
+For a top-level build, LabSound also builds its CTest test suite and command-line tools by default. To disable either, pass `-DLABSOUND_BUILD_TESTS=OFF` or `-DLABSOUND_BUILD_TOOLS=OFF` (both default to OFF when LabSound is consumed via `add_subdirectory`). To run the tests:
+
+```sh
+ctest --test-dir build --output-on-failure
+```
+
 On Linux, a backend must be selected, using one of ALSA, Pulse, or Jack. To build with ALSA:
 
 ```sh
@@ -94,7 +100,7 @@ LabSound is bundled with many samples. Project files can be found in the `exampl
 
 # Audio Texture Utility
 
-`audiotexture` is a small command-line tool that renders an audio file to a PNG for visualization — useful, for example, for lining up animation to a dialogue track, or for cheaply pulling event peaks from a texture instead of re-running signal processing.
+`audiotexture` (source in `tools/AudioTextureTool.cpp`) is a small command-line tool that renders an audio file to a PNG for visualization — useful, for example, for lining up animation to a dialogue track, or for cheaply pulling event peaks from a texture instead of re-running signal processing.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/LabSound/LabSound/master/assets/images/audio_texture.png"/>
@@ -115,7 +121,7 @@ audiotexture <input-audio> [output.png] [width] [height] [mirror] [overlap] [gam
 | `overlap` | `2.0` | RMS smoothing window as a multiple of the per-column time slice (`>= 1.0`) |
 | `gamma` | `1.5` | color shadow-lift; `> 1` brightens dim detail, `1.0` disables it |
 
-The reusable `TextureRecorderNode` sink and the `AudioTextureFixture` graph helper that back the tool live in `LabSound/extended/TextureRecorderNode.h`.
+The reusable `TextureRecorderNode` sink and the `AudioTextureFixture` graph helper that back the tool live in `LabSound/extended/TextureRecorderNode.h`. The time-aligned analysis/rendering core is `LabSound/extended/AudioTexture.h` (`RenderAudioTexture`, `RenderAudioTextureFile`, `RenderAudioTextureBus`, `WriteAudioTexturePng`): it returns per-column low/band/high RMS and peak magnitudes plus an RGB pixel buffer with `durationSeconds`/`sampleRate` alignment. `tools/AudioTextureTool.cpp` is a thin CLI over that utility, and the same utility is exposed to Python as `UsdAudioShadingAudio.audio_texture_from_file` / `audio_texture_from_buffer` for host/timeline visualization.
 
 # Using the Library
 

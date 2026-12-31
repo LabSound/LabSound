@@ -17,9 +17,6 @@
 #include <algorithm>
 #include <cmath>
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb/stb_image_write.h"
-
 using namespace lab;
 
 namespace lab
@@ -149,138 +146,29 @@ float TextureRecorderNode::recordedLengthInSeconds() const
     return static_cast<float>(numSamples) / m_sampleRate;
 }
 
-// Shadow-lifting tone curve: brightens dim values while staying near-linear at
-// mid/high values (and exactly linear at gamma == 1). Blends a gamma curve toward
-// identity weighted by the value itself, so the lift concentrates in the shadows.
-static inline float toneLift(float v, float gamma)
+AudioTextureData TextureRecorderNode::createTextureData() const
 {
-    if (v <= 0.f) return 0.f;
-    if (gamma == 1.f) return v;
-    const float g = std::pow(v, 1.f / gamma);
-    return g * (1.f - v) + v * v;
-}
-
-// linear (0..1) -> 8-bit sRGB
-static inline unsigned char srgb8(float v)
-{
-    if (v < 0.f) v = 0.f;
-    if (v > 1.f) v = 1.f;
-    const float s = (v <= 0.0031308f) ? (12.92f * v)
-                                      : (1.055f * std::pow(v, 1.f / 2.4f) - 0.055f);
-    int i = static_cast<int>(s * 255.f + 0.5f);
-    if (i < 0) i = 0;
-    if (i > 255) i = 255;
-    return static_cast<unsigned char>(i);
+    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    AudioTextureConfig config;
+    config.width = m_width;
+    config.height = m_height;
+    config.mirror = m_mirror;
+    config.overlap = std::max(1.0f, m_overlap);
+    config.gamma = std::max(0.1f, m_gamma);
+    size_t numSamples = m_streamR.size();
+    numSamples = std::min(numSamples, m_streamG.size());
+    numSamples = std::min(numSamples, m_streamB.size());
+    return RenderAudioTexture(m_streamR.data(), m_streamG.data(), m_streamB.data(),
+                              static_cast<int>(numSamples),
+                              static_cast<int>(m_sampleRate + 0.5f), config);
 }
 
 bool TextureRecorderNode::writePNG(const std::string & filename)
 {
-    if (m_width <= 0 || m_height <= 0)
+    const AudioTextureData data = createTextureData();
+    if (!data.valid())
         return false;
-
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
-
-    size_t numSamples = m_streamR.size();
-    numSamples = std::min(numSamples, m_streamG.size());
-    numSamples = std::min(numSamples, m_streamB.size());
-    if (numSamples == 0)
-        return false;
-
-    const int width = m_width;
-    const int height = m_height;
-    const double hop = static_cast<double>(numSamples) / static_cast<double>(width);
-    const float overlap = std::max(1.0f, m_overlap);
-
-    // RGB, black background
-    std::vector<unsigned char> buf(static_cast<size_t>(width) * height * 3, 0);
-
-    const int center = height / 2;
-
-    // paints [y0, y1) of column x with the given color
-    auto paint = [&](int x, int y0, int y1, unsigned char cr, unsigned char cg, unsigned char cb) {
-        y0 = std::max(0, y0);
-        y1 = std::min(height, y1);
-        for (int y = y0; y < y1; ++y)
-        {
-            unsigned char * px = &buf[(static_cast<size_t>(y) * width + x) * 3];
-            px[0] = cr;
-            px[1] = cg;
-            px[2] = cb;
-        }
-    };
-
-    for (int x = 0; x < width; ++x)
-    {
-        // Peak window: this column's own time slice, for sharp transient tips.
-        size_t pBegin = static_cast<size_t>(x * hop);
-        size_t pEnd = static_cast<size_t>((x + 1) * hop);
-        if (pEnd <= pBegin) pEnd = pBegin + 1;
-        pEnd = std::min(pEnd, numSamples);
-        if (pBegin >= numSamples) break;
-
-        // RMS window: centered on the column and widened by `overlap`, so the
-        // energy envelope (bar body) is smoothed across neighbouring columns.
-        const double colCenter = (x + 0.5) * hop;
-        const double halfWin = 0.5 * hop * overlap;
-        long rBegin = static_cast<long>(colCenter - halfWin);
-        long rEnd = static_cast<long>(colCenter + halfWin);
-        if (rBegin < 0) rBegin = 0;
-        if (rEnd > static_cast<long>(numSamples)) rEnd = static_cast<long>(numSamples);
-        if (rEnd <= rBegin) rEnd = rBegin + 1;
-
-        // RMS energy per band over the (overlapping) window
-        double sumR = 0.0, sumG = 0.0, sumB = 0.0;
-        for (long i = rBegin; i < rEnd; ++i)
-        {
-            sumR += static_cast<double>(m_streamR[i]) * m_streamR[i];
-            sumG += static_cast<double>(m_streamG[i]) * m_streamG[i];
-            sumB += static_cast<double>(m_streamB[i]) * m_streamB[i];
-        }
-        const double rCount = static_cast<double>(rEnd - rBegin);
-        float rmsR = std::min(1.f, static_cast<float>(std::sqrt(sumR / rCount)));
-        float rmsG = std::min(1.f, static_cast<float>(std::sqrt(sumG / rCount)));
-        float rmsB = std::min(1.f, static_cast<float>(std::sqrt(sumB / rCount)));
-
-        // Peak per band over the tight (per-slice) window
-        float peakR = 0.f, peakG = 0.f, peakB = 0.f;
-        for (size_t i = pBegin; i < pEnd; ++i)
-        {
-            peakR = std::max(peakR, std::fabs(m_streamR[i]));
-            peakG = std::max(peakG, std::fabs(m_streamG[i]));
-            peakB = std::max(peakB, std::fabs(m_streamB[i]));
-        }
-        peakR = std::min(1.f, peakR);
-        peakG = std::min(1.f, peakG);
-        peakB = std::min(1.f, peakB);
-
-        const float rmsMag = std::max(rmsR, std::max(rmsG, rmsB));
-        float peakMag = std::max(peakR, std::max(peakG, peakB));
-        peakMag = std::max(peakMag, rmsMag);  // tip never shorter than the body
-
-        // Bar height stays linear so event magnitudes / peak extraction are faithful.
-        const int barRms = static_cast<int>(std::lround(rmsMag * height));
-        const int barPeak = static_cast<int>(std::lround(peakMag * height));
-
-        // Colors get the shadow-lift so quiet detail (breath, sibilants) is visible.
-        const float gamma = m_gamma;
-        const unsigned char br = srgb8(toneLift(rmsR, gamma)), bg = srgb8(toneLift(rmsG, gamma)), bb = srgb8(toneLift(rmsB, gamma));   // body
-        const unsigned char tr = srgb8(toneLift(peakR, gamma)), tg = srgb8(toneLift(peakG, gamma)), tb = srgb8(toneLift(peakB, gamma)); // tip
-
-        if (m_mirror)
-        {
-            const int halfRms = barRms / 2;
-            const int halfPeak = barPeak / 2;
-            paint(x, center - halfPeak, center + halfPeak, tr, tg, tb);  // tip first
-            paint(x, center - halfRms, center + halfRms, br, bg, bb);    // body over
-        }
-        else
-        {
-            paint(x, height - barPeak, height, tr, tg, tb);  // tip first
-            paint(x, height - barRms, height, br, bg, bb);   // body over
-        }
-    }
-
-    return stbi_write_png(filename.c_str(), width, height, 3, buf.data(), width * 3) != 0;
+    return WriteAudioTexturePng(data, filename);
 }
 
 void TextureRecorderNode::reset(ContextRenderLock & r)

@@ -9,6 +9,15 @@ include_guard()
 
 project(LabSound)
 
+include(CTest)
+
+set(_LABSOUND_IS_TOP_LEVEL OFF)
+if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(_LABSOUND_IS_TOP_LEVEL ON)
+endif()
+option(LABSOUND_BUILD_TESTS "Build LabSound tests (CTest)" ${_LABSOUND_IS_TOP_LEVEL})
+option(LABSOUND_BUILD_TOOLS "Build LabSound command-line tools" ${_LABSOUND_IS_TOP_LEVEL})
+
 set(LABSOUND_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(CMAKE_INSTALL_MESSAGE LAZY)
 
@@ -43,6 +52,13 @@ include(cmake/LabSound.cmake)
 
 if (NOT ANDROID AND NOT IOS)
     include(cmake/examples.cmake)
+    if (LABSOUND_BUILD_TOOLS)
+        add_subdirectory(tools)
+    endif()
+endif()
+
+if (LABSOUND_BUILD_TESTS AND BUILD_TESTING)
+    add_subdirectory(tests)
 endif()
 
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)

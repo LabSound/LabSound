@@ -34,6 +34,7 @@
 // LabSound Extended Public API
 #include "LabSound/extended/ADSRNode.h"
 #include "LabSound/extended/AudioFileReader.h"
+#include "LabSound/extended/AudioTexture.h"
 #include "LabSound/extended/BPMDelayNode.h"
 #include "LabSound/extended/ClipNode.h"
 #include "LabSound/extended/DiodeNode.h"
