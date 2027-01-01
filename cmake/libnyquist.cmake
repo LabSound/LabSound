@@ -9,6 +9,11 @@
 include(FetchContent)
 set(FETCHCONTENT_UPDATES_DISCONNECTED_LIBNYQUIST ON)
 
+# Pinned upstream commit: upgrade deliberately via tests/tools/verify_pinned_gate.py
+# and the upgrade criteria in docs/CI_AND_RELEASE_CHECKS.md.
+set(LABSOUND_LIBNYQUIST_GIT_TAG "e687b0ed3e68e2cfd82fb9d4caa652dbdce2b762"
+    CACHE STRING "Pinned libnyquist git commit")
+
 function(labsound_find_libnyquist)
     find_package(libnyquist QUIET)
     if(NOT TARGET libnyquist)
@@ -21,7 +26,7 @@ function(labsound_find_libnyquist)
         else()
             FetchContent_Declare(libnyquist
                     GIT_REPOSITORY https://github.com/LabSound/libnyquist.git
-                    GIT_TAG        master)
+                    GIT_TAG        ${LABSOUND_LIBNYQUIST_GIT_TAG})
             FetchContent_MakeAvailable(libnyquist)
             execute_process(
                 COMMAND "${CMAKE_COMMAND}" "-DROOT=${libnyquist_SOURCE_DIR}"

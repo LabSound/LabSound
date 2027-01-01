@@ -9,6 +9,11 @@
 include(FetchContent)
 set(FETCHCONTENT_UPDATES_DISCONNECTED_MINIAUDIO ON)
 
+# Pinned upstream commit: upgrade deliberately via tests/tools/verify_pinned_gate.py
+# and the upgrade criteria in docs/CI_AND_RELEASE_CHECKS.md.
+set(LABSOUND_MINIAUDIO_GIT_TAG "9634bedb5b5a2ca38c1ee7108a9358a4e233f14d"
+    CACHE STRING "Pinned miniaudio git commit")
+
 function(labsound_find_miniaudio)
     find_package(miniaudio QUIET)
     if(NOT TARGET miniaudio)
@@ -23,8 +28,7 @@ function(labsound_find_miniaudio)
         else()
             FetchContent_Declare(miniaudio
                      GIT_REPOSITORY  https://github.com/mackron/miniaudio.git
-                     GIT_TAG        master
-                     GIT_SHALLOW    TRUE)
+                     GIT_TAG        ${LABSOUND_MINIAUDIO_GIT_TAG})
             FetchContent_MakeAvailable(miniaudio)
             set(miniaudio_SOURCE_DIR "${miniaudio_SOURCE_DIR}" PARENT_SCOPE)
         endif()

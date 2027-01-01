@@ -777,6 +777,112 @@ documented in `tests/manual/HRTF_LISTENING.md` (headphone setup, center image,
 lateralization, elevation, smooth motion, head-shadow spectrum, HRTF vs
 EqualPower, failed-load and reload/teardown observations).
 
+## Resource and performance budgets
+
+`resources_performance_test` (labels `rigor;resources;performance;budget`)
+defines and gates headless resource budgets for representative graphs and
+clip workloads. Measurements are deterministic in workload, with wall-clock
+gates scaled for debug/sanitizer builds and documented platform variance.
+
+### Methodology and reports
+
+- **CPU / realtime factor:** offline null-device graphs render `128`-frame
+  quanta using a preallocated destination bus (same `pull_graph` path as the
+  audio callback), after 256 warm-up quanta. Each workload is measured over 3
+  trials of `1500` quanta (750 for HRTF) and the **minimum** elapsed time is
+  used; `realtime_factor = audio_seconds / cpu_seconds`, `cpu_percent =
+  100 * cpu_seconds / audio_seconds`.
+- **Timing scale:** Release gates use the base budgets below. Debug builds
+  relax budgets by `4x`; ASan/UBSan/TSan builds relax them by `25x` (minimum
+  realtime-factor budgets are divided by the scale; maximum time budgets are
+  multiplied). Timing gates are intentionally conservative envelopes for
+  shared CI runners rather than benchmark claims.
+- **Reporting:** set `LABSOUND_PERF_VERBOSE=1` to print every metric/budget row
+  and `LABSOUND_PERF_REPORT=/path/report.json` to write a JSON report containing
+  `timing_scale`, each metric, unit, direction (`min`/`max`/`report`), budget,
+  and pass/fail result. Attach reports when comparing platforms or
+  investigating a regression.
+
+### CPU / realtime-factor budgets
+
+| Workload | Release budget (min realtime factor) | Local macOS arm64 Release measurement |
+| --- | --- | --- |
+| `dry`: Oscillator -> Gain -> StereoPanner -> destination | `>= 20x` | ~1500x (`~0.067%` CPU) |
+| `filter_delay_noise`: Noise -> Biquad(bandpass) -> Delay(3 ms) -> Gain -> StereoPanner | `>= 10x` | ~960x (`~0.10%` CPU) |
+| `compressor_convolver`: Oscillator -> DynamicsCompressor -> Convolver(512-tap decay IR) | `>= 4x` | ~387x (`~0.26%` CPU) |
+| `hrtf_panner`: ConstantSource -> HRTF Panner (loaded IRCAM assets) | `>= 2x` | ~704x (`~0.14%` CPU) |
+
+Each workload also gates finite, bounded, audible output on the final quantum.
+
+### Latency / tail budgets
+
+Reported node queries are taken with a `ContextRenderLock` **after** rendering
+a few quanta: Delay DSP kernels, DynamicsCompressor's pre-delay frames, and the
+HRTF panner instance are created/configured on first process, so querying them
+before any render reports lazy/default zeros (or DynamicsCompressor's default
+256-frame pre-delay instead of the processed 288-frame value).
+
+| Node / empirical check | Budget | Measured baseline (48 kHz, macOS arm64 Release) |
+| --- | --- | --- |
+| Gain, StereoPanner, EqualPower Panner latency/tail | `<= 0.001 ms` | `0 / 0 ms` |
+| BiquadFilter latency / tail | `<= 0.001 ms` / `<= 250 ms` (and `>= 200 ms` after process) | `0 ms` / `250 ms` |
+| DelayNode(max 0.1 s) latency / tail | `<= 0.001 ms` / `<= 100 ms` (and `>= 90 ms` after process) | `0 ms` / `100 ms` |
+| DynamicsCompressor latency / tail | `<= 6 ms` (`288` frames @ 48k) / `<= 1 ms` | `6.0 ms` / `0 ms` |
+| HRTF Panner latency / tail | `<= 6 ms` / `<= 10 ms` (and lower bounds `>= 5 / >= 7 ms` after process) | `5.333 ms` (256 frames) / `7.333 ms` (352 frames) |
+| Convolver reported latency / tail quirk | `<= 0.001 ms` reported baseline | reports `0 / 0 ms` (known baseline; override returns 0) |
+| DelayNode 5 ms impulse onset / tail | onset in `[200, 241]` frames / tail `<= 1` frame | onset `239` frames / `1` frame |
+| Convolver impulse latency / tail end | onset `>= 8192` and `<= 8192` frames; tail end `<= 8192 + 8 + 2` frames | onset `8192` frames; tail end `8199` frames |
+
+These budgets pin the known latency/tail contracts (for example Convolver's
+fixed 8192-frame partition latency is enforced empirically alongside its
+reported-zero quirk) without replacing the exact node oracle tests.
+
+### Memory footprint budgets
+
+Memory uses allocator in-use byte statistics (`malloc_zone_statistics` on
+macOS, `mallinfo` on glibc Linux, falling back to current RSS elsewhere) so
+freed decoder temporaries and allocator high-water do not hide a held
+allocation.
+
+| Workload | Budget (Release/non-sanitizer) | Measured baseline |
+| --- | --- | --- |
+| Load and hold 10 s stereo 48 kHz PCM16 WAV (`480000` frames; decoded bus `3.662 MiB`) | allocation delta `>= 0.8 * decoded_data` and `<= decoded_data + 12 MiB` | `3.688 MiB` delta |
+| Build/process representative effects graph (compressor + 2048-tap Convolver + 1 s Delay + Gain + StereoPanner) | allocation delta `<= 32 MiB` | `~0.53 MiB` delta |
+
+RSS/allocator gates are skipped in sanitizer builds (ASan/TSan allocator
+interposition/quarantine changes accounting) while metrics are still reported.
+
+### Handle / load-time budgets
+
+| Workload | Release budget | Measured baseline |
+| --- | --- | --- |
+| 10 s stereo PCM16 WAV decode (5 loads, average) | `<= 100 ms` average | `~1.0 ms` |
+| Checked-in `ref_440.flac` decode (5 loads, average) | `<= 50 ms` average | `~0.17 ms` |
+| Offline graph build (context + 5 nodes/connections + 16 quanta render, average of 8) | `<= 50 ms` average | `~0.12 ms` |
+| Open file descriptors after 10 clip loads | delta `<= 2` FDs | `0` |
+
+### Platform variance notes
+
+- The base budgets are conservative envelopes, not absolute performance
+  targets. Shared/virtualized CI runners, x86 vs Apple silicon, compiler
+  version, CPU frequency scaling, and background load can move wall-clock
+  metrics by an order of magnitude; the minimum-of-3 measurement and generous
+  margins reduce false failures while still catching major regressions
+  (accidental per-callback allocation, lost kernel bypass, pathological
+  convolution changes, etc.).
+- Sanitizer jobs run the same workload validity, latency/tail, FD, and scaled
+  timing gates; memory allocation-delta gates are skipped because sanitizer
+  runtime overhead changes allocator accounting. Use Release CI or a platform
+  report to compare performance budgets seriously.
+- Latency/tail numbers are sample-rate dependent where specified (288-frame
+  compressor pre-delay, 256-frame HRTF FFT half-size at 48 kHz, 8192-frame
+  Convolver partition). The test uses 48 kHz for deterministic comparisons.
+- Report output is JSON with raw metrics so platform baselines can be compared
+  without changing thresholds; any intentional budget change must update this
+  table and the test rationale. Hardware driver/device realtime behavior and
+  long-run p99/underrun behavior remain covered by the manual device smoke
+  checklist in `tests/manual/REALTIME_DEVICE_SMOKE.md`.
+
 ## Node-specific wiring notes
 
 - **PeakComp baseline (`peakcomp_node_oracle_test`, labels `oracle;node;peakcomp;baseline`)**

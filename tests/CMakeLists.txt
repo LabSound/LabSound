@@ -150,6 +150,14 @@ labsound_add_test(
         "LABSOUND_TEST_CODEC_DIR=\"${LABSOUND_ROOT}/tests/assets\"")
 
 labsound_add_test(
+    NAME resources_performance_test
+    SOURCES resources_performance_test.cpp
+    LABELS rigor resources performance budget
+    DEFINES
+        "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\""
+        "LABSOUND_TEST_CODEC_DIR=\"${LABSOUND_ROOT}/tests/assets\"")
+
+labsound_add_test(
     NAME realtime_callback_audit_test
     SOURCES realtime_callback_audit_test.cpp
     LABELS rigor realtime callback threading audit)

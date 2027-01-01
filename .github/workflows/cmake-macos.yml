@@ -3,46 +3,65 @@ name: CMake-macOS
 on: [push, pull_request]
 
 env:
-  # Customize the CMake build type here (Release, Debug, RelWithDebInfo, etc.)
   BUILD_TYPE: Release
 
 jobs:
-  build:
-    # The CMake configure and build commands are platform agnostic and should work equally
-    # well on Windows or Mac.  You can convert this to a matrix build if you need
-    # cross-platform coverage.
-    # See: https://docs.github.com/en/free-pro-team@latest/actions/learn-github-actions/managing-complex-workflows#using-a-build-matrix
-    runs-on: macos-latest
-
+  test:
+    # macOS arm64 hosted runner: full suite in Debug and Release.
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v4
       with:
-        submodules: 'recursive'
+        fetch-depth: 0
 
-    # cache/install dependencies
-    # see - https://raymii.org/s/articles/Github_Actions_cpp_boost_cmake_speedup.html
+    - name: Verify pinned-commit upgrade gate
+      run: python3 tests/tools/verify_pinned_gate.py
 
-    - name: Create Build Environment
-      # Some projects don't allow in-source building, so create a separate build directory
-      # We'll use this as our working directory for all subsequent commands
-      run: cmake -E make_directory ${{github.workspace}}/build
-
-    - name: Configure CMake
-      # Use a bash shell so we can use the same syntax for environment variable
-      # access regardless of the host operating system
-      shell: bash
-      working-directory: ${{github.workspace}}/build
-      run: cmake $GITHUB_WORKSPACE -DCMAKE_BUILD_TYPE=$BUILD_TYPE
+    - name: Configure CMake (${{ matrix.build_type }})
+      run: >
+        cmake -S . -B build
+        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        -DLABSOUND_BUILD_TESTS=ON
+        -DLABSOUND_BUILD_TOOLS=ON
 
     - name: Build
-      working-directory: ${{github.workspace}}/build
-      shell: bash
-      # Execute the build.  You can specify a specific target with "--target <NAME>"
-      run: cmake --build . --config $BUILD_TYPE
+      run: cmake --build build --config ${{ matrix.build_type }} -j 2
 
-    - name: Test
-      working-directory: ${{github.workspace}}/build
-      shell: bash
-      # Execute tests defined by the CMake configuration.
-      # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-      run: ctest -C $BUILD_TYPE
+    - name: Test (full suite incl. golden/perf/realtime)
+      run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
+
+  library-only:
+    # Library build mode: tests/tools disabled, installable artifacts only.
+    runs-on: macos-14
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Release]
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Verify pinned-commit upgrade gate
+      run: python3 tests/tools/verify_pinned_gate.py
+
+    - name: Configure library-only build
+      run: >
+        cmake -S . -B build-library
+        -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+        -DLABSOUND_BUILD_TESTS=OFF
+        -DLABSOUND_BUILD_TOOLS=OFF
+        -DCMAKE_INSTALL_PREFIX=${{ github.workspace }}/install
+
+    - name: Build and install library-only mode
+      run: cmake --build build-library --config ${{ matrix.build_type }} --target install -j 2
+
+    - name: Verify installed library artifacts
+      run: |
+        test -f install/include/LabSound/LabSound.h
+        test -d install/lib
+        test -n "$(find install/lib -maxdepth 4 -name 'LabSound*' -print -quit)"

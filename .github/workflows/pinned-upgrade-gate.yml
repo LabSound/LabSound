@@ -1,0 +1,14 @@
+name: Pinned-commit upgrade gate
+
+on: [push, pull_request]
+
+jobs:
+  pinned-gate:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Verify dependency commits, golden baseline pin, and CI matrix guardrails
+      run: python3 tests/tools/verify_pinned_gate.py
