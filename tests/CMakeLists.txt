@@ -90,6 +90,28 @@ labsound_add_test(
     LABELS smoke node sfxr)
 
 labsound_add_test(
+    NAME audiobus_mono_mix_regression_test
+    SOURCES audiobus_mono_mix_regression_test.cpp
+    LABELS rigor regression audiobus)
+
+labsound_add_test(
+    NAME recorder_node_regression_test
+    SOURCES recorder_node_regression_test.cpp
+    LABELS rigor regression recorder)
+
+labsound_add_test(
+    NAME nodeoutput_scratch_regression_test
+    SOURCES nodeoutput_scratch_regression_test.cpp
+    LABELS rigor regression nodeoutput)
+
+labsound_add_test(
+    NAME hrtf_loader_regression_test
+    SOURCES hrtf_loader_regression_test.cpp
+    LABELS rigor regression hrtf
+    DEFINES "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\"")
+target_include_directories(hrtf_loader_regression_test PRIVATE "${LABSOUND_ROOT}/src")
+
+labsound_add_test(
     NAME sfxr_node_oracle_test
     SOURCES sfxr_node_oracle_test.cpp
     LABELS oracle node sfxr baseline)

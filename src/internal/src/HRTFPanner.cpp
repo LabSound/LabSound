@@ -116,29 +116,29 @@ void HRTFDatabase::getKernelsFromAzimuthElevation(double azimuthBlend,
 
 // Singleton
 HRTFDatabaseLoader* HRTFDatabaseLoader::s_loader;
+std::weak_ptr<HRTFDatabaseLoader> HRTFDatabaseLoader::s_loaderWeak;
 
-HRTFDatabaseLoader* HRTFDatabaseLoader::MakeHRTFLoaderSingleton(float sampleRate, const std::string & searchPath)
+std::shared_ptr<HRTFDatabaseLoader> HRTFDatabaseLoader::MakeHRTFLoaderSingleton(float sampleRate, const std::string & searchPath)
 {
-    //if (!s_loader)
-    //{
-    //    s_loader = new HRTFDatabaseLoader(sampleRate, searchPath);
-    //    s_loader->loadAsynchronously();
-    //}
-    if (!s_loader)
+    // Reuse an already-loaded loader only when it matches this request. Failed
+    // loaders (missing/malformed files) and sample-rate/path changes get a fresh
+    // loader instead of overwriting a live pointer without ownership.
+    if (auto existing = s_loaderWeak.lock())
     {
-        s_loader = new HRTFDatabaseLoader(sampleRate, searchPath);
-        // s_loader->loadAsynchronously();
+        HRTFDatabase * db = existing->database();
+        if (db && db->files_found_and_loaded() &&
+            existing->databaseSampleRate() == sampleRate &&
+            existing->searchPath == searchPath)
+        {
+            s_loader = existing.get();
+            return existing;
+        }
     }
-    if (s_loader && (!s_loader->database() || !s_loader->database()->files_found_and_loaded()))
-    {
-        s_loader = new HRTFDatabaseLoader(sampleRate, searchPath);
-    }
-    // if (s_loader && s_loader->database() && (s_loader->searchPath != searchPath ) )
-    //{
-    //     s_loader = new HRTFDatabaseLoader(sampleRate, searchPath);
-    // }
 
-    return s_loader;
+    auto loader = std::make_shared<HRTFDatabaseLoader>(sampleRate, searchPath);
+    s_loaderWeak = loader;
+    s_loader = loader.get();
+    return loader;
 }
 
 HRTFDatabaseLoader::HRTFDatabaseLoader(float sampleRate, const std::string & searchPath)
@@ -151,17 +151,18 @@ HRTFDatabaseLoader::HRTFDatabaseLoader(float sampleRate, const std::string & sea
 
 HRTFDatabaseLoader::~HRTFDatabaseLoader()
 {
-    waitForLoaderThreadCompletion();
-
-    if (m_databaseLoaderThread.joinable()) m_databaseLoaderThread.join();
+    if (m_databaseLoaderThread.joinable())
+    {
+        waitForLoaderThreadCompletion();
+        m_databaseLoaderThread.join();
+    }
 
     m_hrtfDatabase.reset();
 
-    ASSERT(this == s_loader);
-
-    // Clear the process-wide convenience pointer when the loader is destroyed;
-    // a later AudioContext/loadHrtfDatabase() must not dereference freed memory.
-    s_loader = nullptr;
+    // Clear the process-wide convenience pointer only if it still refers to this
+    // loader; a replacement loader may already own that slot.
+    if (s_loader == this)
+        s_loader = nullptr;
 }
 
 // Asynchronously load the database in this thread.
@@ -198,7 +199,7 @@ void HRTFDatabaseLoader::loadAsynchronously()
 
 bool HRTFDatabaseLoader::isLoaded() const
 {
-    return (m_hrtfDatabase.get() != nullptr);
+    return m_hrtfDatabase.get() != nullptr && m_hrtfDatabase->files_found_and_loaded();
 }
 
 void HRTFDatabaseLoader::waitForLoaderThreadCompletion()
@@ -212,7 +213,7 @@ void HRTFDatabaseLoader::waitForLoaderThreadCompletion()
 
 HRTFDatabase * HRTFDatabaseLoader::defaultHRTFDatabase()
 {
-    if (!s_loader) return nullptr;
+    if (!s_loader || !s_loader->isLoaded()) return nullptr;
     return s_loader->database();
 }
 

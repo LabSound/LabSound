@@ -9,7 +9,9 @@
 #include "internal/FFTFrame.h"
 
 #include <condition_variable>
+#include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -198,9 +200,12 @@ public:
     explicit HRTFDatabaseLoader(float sampleRate, const std::string & searchPath);
 
     // Lazily creates the singleton HRTFDatabaseLoader (if not already created) and starts loading asynchronously (when created the first time).
-    // Returns the singleton HRTFDatabaseLoader.
+    // Returns shared ownership of the singleton HRTFDatabaseLoader. A loaded singleton
+    // is reused while it matches the requested sample rate and search path; otherwise
+    // a fresh loader replaces the process-wide pointer. The loader is destroyed when
+    // the last owning context releases it.
     // Must be called from the main thread.
-    static HRTFDatabaseLoader* MakeHRTFLoaderSingleton(float sampleRate, const std::string & searchPath);
+    static std::shared_ptr<HRTFDatabaseLoader> MakeHRTFLoaderSingleton(float sampleRate, const std::string & searchPath);
 
     // Returns the singleton HRTFDatabaseLoader.
     static HRTFDatabaseLoader* loader() { return s_loader; }
@@ -234,7 +239,8 @@ private:
     static void databaseLoaderEntry(HRTFDatabaseLoader * threadData);
 
 
-    static HRTFDatabaseLoader* s_loader;  // convenience pointer, owned elsewhere
+    static HRTFDatabaseLoader* s_loader;  // non-owning convenience pointer to the active loader
+    static std::weak_ptr<HRTFDatabaseLoader> s_loaderWeak;  // ownership tracking without a process-lifetime leak
     std::unique_ptr<HRTFDatabase> m_hrtfDatabase;
 
     // Holding a m_threadLock is required when accessing m_databaseLoaderThread.

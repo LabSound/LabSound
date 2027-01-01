@@ -246,6 +246,13 @@ void PannerNode::process(ContextRenderLock & r, int bufferSize)
                 // HRTFDatabase should be loaded before proceeding for offline audio context
                 if (db)
                     db->waitForLoaderThreadCompletion();
+                // A failed load leaves no usable database; keep HRTF unavailable
+                // instead of constructing a panner that would throw on missing data.
+                if (!db || !db->isLoaded())
+                {
+                    destination->zero();
+                    return;
+                }
             }
             else {
                 destination->zero();

@@ -274,7 +274,9 @@ required):
   switching.** `HRTFDatabaseLoader::s_loader` is a process-wide singleton and
   `AudioContext::loadHrtfDatabase` is not synchronized for concurrent loads;
   serialize HRTF load/create/destroy/recreate cycles (as exercised by
-  `lifecycle_smoke_test`).
+  `lifecycle_smoke_test` and `hrtf_loader_regression_test`). Loader lifetime is
+  now shared across owning contexts (`weak_ptr`-tracked singleton), but
+  concurrent loads still require external serialization.
 - **Concurrent Accelerate FFT setup lifecycle (Apple).** `FFTFrame::fftSetups`
   is a global raw pointer; `AudioContext::~AudioContext()` calls
   `FFTFrame::cleanup()` under `USE_ACCELERATE_FFT`. Do not destroy a context
@@ -299,6 +301,56 @@ ctest --test-dir build-tsan -R concurrency_smoke_test --output-on-failure
 The default build remains unchanged (`LABSOUND_ENABLE_TSAN=OFF`). On Apple
 platforms, keep FFT-using contexts serialized as noted above when interpreting
 TSan results.
+
+## Regression coverage (historically fixed defects)
+
+These tests pin previously fixed upstream/workaround defects:
+
+- **HRTF loader singleton lifetime (`hrtf_loader_regression_test`, labels
+  `rigor;regression;hrtf`)** — failed loads report `isLoaded()==false`, leave
+  `defaultHRTFDatabase()` null, and make HRTF `PannerNode` safely fall back to
+  finite silence; missing→valid and valid→missing→valid on the same context
+  replace loaders cleanly (old loader destruction cannot clobber the new static
+  pointer); loading the same valid path twice reuses the loaded singleton; and
+  repeated context create → load → render → destroy → recreate cycles at 44.1
+  and 48 kHz render finite/audible HRTF audio, then clear the static pointer and
+  release ownership. Fixes: `MakeHRTFLoaderSingleton` now returns a
+  `shared_ptr` backed by a `weak_ptr` and only reuses a loaded loader whose
+  sample rate and search path match (otherwise it creates a fresh loader
+  instead of leaking one and overwriting the raw pointer); the destructor
+  clears `s_loader` only if it still points to that loader; `isLoaded()`
+  requires loaded files; `AudioContext::loadHrtfDatabase` always stores the
+  shared loader on the context; and `PannerNode` re-checks availability after
+  waiting so a failed empty database cannot construct a throwing panner.
+- **AudioBus mono mixdown (`audiobus_mono_mix_regression_test`, labels
+  `rigor;regression;audiobus`)** — stereo/multi-channel mixing with leading
+  silence and unequal channels averages matching sample indices into mono,
+  preserves frame count/sample rate and source data, returns independent mono
+  copies, and routes same-rate `createBySampleRateConverting(..., mixToMono)`
+  through the same path. Locks the fix for the old indexed-channel/frame
+  collapse.
+- **RecorderNode stereo capture (`recorder_node_regression_test`, labels
+  `rigor;regression;recorder`)** — extracted recording buses preserve distinct
+  stereo channels (no left-channel duplication), exact chunked frame lengths
+  and sample rate; extracted buses remain valid across later renders, further
+  extractions, and `reset`; pass-through output keeps stereo; `mixToMono`
+  averages matching indices; and the custom `AudioStreamConfig` constructor
+  path preserves stereo/length/configured sample rate. Fix:
+  `createBusFromRecording(false)` now copies `m_data[i].data()` per channel
+  (previously copied `m_data[0]` into every channel) and uses the actual
+  recorded channel count; empty captures return null cleanly.
+- **AudioNodeOutput scratch/render buses (`nodeoutput_scratch_regression_test`,
+  labels `rigor;regression;nodeoutput`)** — consecutive offline destination
+  renders with a reused destination bus, alternating stack buses, and a
+  heap-allocated bus freed/replaced between calls produce exact finite output
+  without stale in-place writes; sample rate is stamped on reused/fresh
+  destination buses on every call; mono→mono uses the destination in-place bus;
+  mono→stereo and fan-out > 1 fall back to the node's internal bus with the
+  context sample rate and copy/upmix correctly. Fix: `pull_graph` now stamps the
+  context sample rate on the destination render bus, so the non-in-place copy
+  path leaves a reused/fresh destination bus with the correct rate (previously
+  only the in-place pull path stamped it). Locks the earlier in-place bus
+  pointer-ordering fix as well.
 
 ## Node-specific wiring notes
 

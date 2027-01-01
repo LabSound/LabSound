@@ -44,9 +44,19 @@ void lab::pull_graph(
     if (!ctx->isInitialized())
     {
         if (dst)
+        {
+            dst->setSampleRate(ctx->sampleRate());
             dst->zero();
+        }
         return;
     }
+
+    // The render destination bus must carry the context sample rate even when
+    // the final output could not be processed in-place (e.g. mono -> stereo or
+    // fan-out > 1 copies from an internal output bus). In the in-place path
+    // AudioNodeOutput::pull() stamps the same rate.
+    if (dst)
+        dst->setSampleRate(ctx->sampleRate());
 
     // Denormals can slow down audio processing.
     // Use an RAII object to protect all AudioNodes processed within this scope.

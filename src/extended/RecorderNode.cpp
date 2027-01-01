@@ -194,37 +194,40 @@ std::unique_ptr<AudioBus> RecorderNode::createBusFromRecording(bool mixToMono)
 {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
 
+    if (m_data.empty()) return {};
+
     int numSamples = static_cast<int>(m_data[0].size());
     if (!numSamples) return {};
 
-    const int result_channel_count = mixToMono ? 1 : _self->m_channelCount;
+    const int recorded_channels = static_cast<int>(m_data.size());
+    const int result_channel_count = mixToMono ? 1 : recorded_channels;
 
     // Create AudioBus where we'll put the PCM audio data
     std::unique_ptr<lab::AudioBus> result_audioBus(new lab::AudioBus(result_channel_count, numSamples));
     result_audioBus->setSampleRate(m_sampleRate);
 
-    // Mix channels to mono if requested, and there's more than one input channel.
-    if (_self->m_channelCount > 1 && mixToMono)
+    // Mix channels to mono if requested, and there's more than one recorded channel.
+    if (recorded_channels > 1 && mixToMono)
     {
         float* destinationMono = result_audioBus->channel(0)->mutableData();
 
         for (int i = 0; i < numSamples; i++)
         {
             destinationMono[i] = 0;
-            for (size_t j = 0; j < _self->m_channelCount; ++j)
+            for (int j = 0; j < recorded_channels; ++j)
                 destinationMono[i] += m_data[j][i];
-            destinationMono[i] *= 1.f / static_cast<float>(_self->m_channelCount);
+            destinationMono[i] *= 1.f / static_cast<float>(recorded_channels);
         }
     }
     else
     {
         for (int i = 0; i < result_channel_count; ++i)
         {
-            memcpy(result_audioBus->channel(i)->mutableData(), m_data[0].data(), numSamples * sizeof(float));
+            memcpy(result_audioBus->channel(i)->mutableData(), m_data[i].data(), numSamples * sizeof(float));
         }
     }
 
-    for (int i = 0; i < m_data.size(); ++i)
+    for (int i = 0; i < static_cast<int>(m_data.size()); ++i)
         m_data[i].clear();
 
     return result_audioBus;
