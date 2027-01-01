@@ -234,7 +234,7 @@ public:
 
         int _id = 0;
         AudioContext * _ac = nullptr;
-        double _currentTime = 0;
+        std::atomic<double> _currentTime {0.0};
 
     public:
         AudioContextInterface(AudioContext * ac, int id)
@@ -248,7 +248,7 @@ public:
         // the contextId of two AudioNodeInterfaces can be compared
         // to discover if they refer to the same context.
         int contextId() const { return _id; }
-        double currentTime() const { return _currentTime; }
+        double currentTime() const { return _currentTime.load(std::memory_order_relaxed); }
     };
 
     std::weak_ptr<AudioContextInterface> audioContextInterface() { return m_audioContextInterface; }
@@ -400,17 +400,16 @@ private:
     // n > 0 will decrement to zero each time update runs.
     std::atomic<int> updateThreadShouldRun{-1};
     std::thread graphUpdateThread;
-    float graphKeepAlive{0.f};
-    float lastGraphUpdateTime{0.f};
 
     std::atomic<int> _contextIsInitialized{0};
     bool m_isAudioThreadFinished = false;
     bool m_isOfflineContext = false;
-    bool m_automaticPullNodesNeedUpdating = false;  // indicates m_automaticPullNodes was modified.
+    std::atomic<bool> m_automaticPullNodesNeedUpdating {false};  // indicates m_automaticPullNodes was modified.
 
     friend class NullDeviceNode; // needs to be able to call update()
     void update();
     void updateAutomaticPullNodes();
+    void stopGraphUpdateThread();
     void uninitialize();
 
     std::shared_ptr<AudioDestinationNode> _destinationNode;

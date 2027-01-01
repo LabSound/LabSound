@@ -299,6 +299,19 @@ AudioDevice_Miniaudio::AudioDevice_Miniaudio(const AudioStreamConfig & _inputCon
 
     samplingInfo.epoch[0] = samplingInfo.epoch[1] = std::chrono::high_resolution_clock::now();
 
+    // Preallocate callback buses so the first data callback does not allocate on
+    // the realtime thread.
+    if (_outConfig.desired_channels)
+    {
+        _renderBus = new AudioBus(_outConfig.desired_channels, kRenderQuantum, true);
+        _renderBus->setSampleRate(authoritativeDeviceSampleRateAtRuntime);
+    }
+    if (_inConfig.desired_channels)
+    {
+        _inputBus = new AudioBus(_inConfig.desired_channels, kRenderQuantum, true);
+        _inputBus->setSampleRate(authoritativeDeviceSampleRateAtRuntime);
+    }
+
     _ring = new lab::RingBufferT<float>();
     _ring->resize(static_cast<int>(authoritativeDeviceSampleRateAtRuntime));  // ad hoc. hold one second
     _scratch = reinterpret_cast<float *>(malloc(sizeof(float) * kRenderQuantum * _inConfig.desired_channels));
@@ -463,12 +476,12 @@ int AudioDevice_Miniaudio::render(int numberOfFrames_, void * outputBuffer, void
                 }
             }
 
-            // Update sampling info for use by the render graph
-            const int32_t index = 1 - (samplingInfo.current_sample_frame & 1);
-            const uint64_t t = samplingInfo.current_sample_frame & ~1;
+            // Update sampling info for use by the render graph with exact
+            // quantum frame accounting (no epoch bit in the frame counter).
             samplingInfo.sampling_rate = authoritativeDeviceSampleRateAtRuntime;
-            samplingInfo.current_sample_frame = t + kRenderQuantum + index;
+            samplingInfo.current_sample_frame += static_cast<uint64_t>(kRenderQuantum);
             samplingInfo.current_time = samplingInfo.current_sample_frame / static_cast<double>(samplingInfo.sampling_rate);
+            const int32_t index = static_cast<int32_t>(samplingInfo.current_sample_frame & 1);
             samplingInfo.epoch[index] = std::chrono::high_resolution_clock::now();
 
             // generate new data

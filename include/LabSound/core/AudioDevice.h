@@ -12,6 +12,7 @@
 #include "LabSound/extended/AudioContextLock.h"
 #include "LabSound/extended/Logging.h"
 
+#include <atomic>
 #include <chrono>
 #include <stddef.h>
 #include <stdint.h>
@@ -140,23 +141,31 @@ public:
 };
 
 class AudioDevice_Null : public AudioDevice {
-    bool _isRunning = false;
+    std::atomic<bool> _isRunning {false};
 public:
     AudioDevice_Null(const AudioStreamConfig & inputConfig,
                      const AudioStreamConfig & outputConfig)
     : AudioDevice(inputConfig, outputConfig) {}
     
     virtual ~AudioDevice_Null() = default;
-    virtual void start() { _isRunning = true; }
-    virtual void stop() { _isRunning = false; }
-    virtual bool isRunning() const { return _isRunning; }
+    virtual void start() { _isRunning.store(true, std::memory_order_release); }
+    virtual void stop() { _isRunning.store(false, std::memory_order_release); }
+    virtual bool isRunning() const { return _isRunning.load(std::memory_order_acquire); }
     virtual void backendReinitialize() { stop(); }
 };
 
 class AudioDestinationNode : public AudioNode {
 protected:
     AudioContext * _context;
+    // _last_info is render-thread-local state used by offlineRender(). Cross-thread
+    // readers use the lock-free published snapshot below via getSamplingInfo().
     SamplingInfo _last_info = {};
+    std::atomic<uint64_t> _publishedSampleFrame {0};
+    std::atomic<double> _publishedTime {0.0};
+    std::atomic<float> _publishedSampleRate {0.0f};
+    std::atomic<int64_t> _publishedEpochNs[2];
+
+    void publishSamplingInfo(const SamplingInfo & info);
 
     // AudioNode interface
     virtual double tailTime(ContextRenderLock & r) const override { return 0; }
@@ -189,7 +198,9 @@ public:
     
     void offlineRender(AudioBus * dst, int framesToProcess);
 
-    const SamplingInfo & getSamplingInfo() const { return _last_info; }
+    // Returns a lock-free snapshot safe to read from control/update threads while
+    // the audio callback updates the destination.
+    SamplingInfo getSamplingInfo() const;
     
     
     // AudioNode interface

@@ -66,11 +66,25 @@ AudioDevice_Mockaudio::AudioDevice_Mockaudio(
     // Initialize the memory buffer
     _memoryBuffer.resize(bufferSize);
     _currentBufferPosition = 0;
-    _bufferFull = false;
-    
+    _bufferFull.store(false, std::memory_order_release);
+    _isRunning.store(false, std::memory_order_release);
+
     // Set the sample rate
     authoritativeDeviceSampleRateAtRuntime = _outConfig.desired_samplerate;
-    
+
+    // Preallocate render/input buses so the first render callback does not
+    // allocate on the audio thread.
+    if (_outConfig.desired_channels)
+    {
+        _renderBus = new AudioBus(_outConfig.desired_channels, kRenderQuantum, true);
+        _renderBus->setSampleRate(authoritativeDeviceSampleRateAtRuntime);
+    }
+    if (_inConfig.desired_channels)
+    {
+        _inputBus = new AudioBus(_inConfig.desired_channels, kRenderQuantum, true);
+        _inputBus->setSampleRate(authoritativeDeviceSampleRateAtRuntime);
+    }
+
     // Initialize sampling info
     samplingInfo.epoch[0] = samplingInfo.epoch[1] = std::chrono::high_resolution_clock::now();
     
@@ -93,18 +107,20 @@ AudioDevice_Mockaudio::~AudioDevice_Mockaudio()
 
 void AudioDevice_Mockaudio::start()
 {
+    _isRunning.store(true, std::memory_order_release);
     LOG_INFO("MockAudio device started");
 }
 
 void AudioDevice_Mockaudio::stop()
 {
+    _isRunning.store(false, std::memory_order_release);
     LOG_INFO("MockAudio device stopped");
 }
 
 bool AudioDevice_Mockaudio::isRunning() const
 {
-    // Always return true unless buffer is full
-    return !_bufferFull;
+    return _isRunning.load(std::memory_order_acquire) &&
+           !_bufferFull.load(std::memory_order_acquire);
 }
 
 void AudioDevice_Mockaudio::backendReinitialize()
@@ -168,16 +184,17 @@ void AudioDevice_Mockaudio::writeToWavFile()
 // Pulls on our provider to get rendered audio stream.
 int AudioDevice_Mockaudio::render(int numberOfFrames, void * outputBuffer, void * inputBuffer)
 {
-    // If buffer is full, don't process anything
-    if (_bufferFull) {
+    // If stopped or the capture buffer is full, don't process anything.
+    if (!_isRunning.load(std::memory_order_acquire) ||
+        _bufferFull.load(std::memory_order_acquire)) {
         return 0;
     }
-    
+
     if (!_renderBus) {
         _renderBus = new AudioBus(_outConfig.desired_channels, kRenderQuantum, true);
         _renderBus->setSampleRate(authoritativeDeviceSampleRateAtRuntime);
     }
-    
+
     // We don't use input in mock device
     if (!_inputBus && _inConfig.desired_channels) {
         _inputBus = new AudioBus(_inConfig.desired_channels, kRenderQuantum, true);
@@ -212,7 +229,7 @@ int AudioDevice_Mockaudio::render(int numberOfFrames, void * outputBuffer, void 
                 }
                 else {
                     // Buffer is full, write to WAV file and stop processing
-                    _bufferFull = true;
+                    _bufferFull.store(true, std::memory_order_release);
                     writeToWavFile();
                     return rendered;
                 }
@@ -223,18 +240,18 @@ int AudioDevice_Mockaudio::render(int numberOfFrames, void * outputBuffer, void 
             _remainder -= samples;
         }
         else {
-            // Update sampling info for use by the render graph
-            const int32_t index = 1 - (samplingInfo.current_sample_frame & 1);
-            const uint64_t t = samplingInfo.current_sample_frame & ~1;
+            // Update sampling info for use by the render graph with exact
+            // quantum frame accounting (no epoch bit in the frame counter).
             samplingInfo.sampling_rate = authoritativeDeviceSampleRateAtRuntime;
-            samplingInfo.current_sample_frame = t + kRenderQuantum + index;
+            samplingInfo.current_sample_frame += static_cast<uint64_t>(kRenderQuantum);
             samplingInfo.current_time = samplingInfo.current_sample_frame / static_cast<double>(samplingInfo.sampling_rate);
+            const int32_t index = static_cast<int32_t>(samplingInfo.current_sample_frame & 1);
             samplingInfo.epoch[index] = std::chrono::high_resolution_clock::now();
             
-            // Generate new data
+            // Generate new data. Frames are counted when copied to the output
+            // below, so do not double count the rendered quantum here.
             _destinationNode->render(sourceProvider(), _inputBus, _renderBus, kRenderQuantum, samplingInfo);
             _remainder = kRenderQuantum;
-            rendered += kRenderQuantum;
         }
     }
     return rendered;

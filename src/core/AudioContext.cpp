@@ -139,7 +139,6 @@ AudioContext::AudioContext(bool isOffline)
     if (isOffline)
     {
         updateThreadShouldRun = 1;
-        graphKeepAlive = 0;
     }
 }
 
@@ -155,7 +154,6 @@ AudioContext::AudioContext(bool isOffline, bool autoDispatchEvents)
     if (isOffline)
     {
         updateThreadShouldRun = 1;
-        graphKeepAlive = 0;
     }
 }
 
@@ -169,14 +167,7 @@ AudioContext::~AudioContext()
 {
     LOG_TRACE("Begin AudioContext::~AudioContext()");
 
-    if (!isOfflineContext())
-        graphKeepAlive = 0.25f;
-
-    updateThreadShouldRun = 0;
-    cv.notify_all();
-
-    if (graphUpdateThread.joinable())
-        graphUpdateThread.join();
+    stopGraphUpdateThread();
 
     m_listener.reset();
 
@@ -235,6 +226,12 @@ void AudioContext::lazyInitialize()
 
     if (auto d = _destinationNode.get())
     {
+        // Mark initialized before starting the device/thread so a callback that
+        // fires immediately never observes an uninitialized context and zeros
+        // its first buffer.
+        _contextIsInitialized = 1;
+        cv.notify_all();
+
         if (!isOfflineContext())
         {
             // start the device
@@ -243,13 +240,8 @@ void AudioContext::lazyInitialize()
             // start the audio thread and all audio rendering.
             // The destination node's provideInput() method will now be called repeatedly to render audio.
             // Each time provideInput() is called, a portion of the audio stream is rendered.
-
-            graphKeepAlive = 0.25f;  // pump the graph for the first 0.25 seconds
             graphUpdateThread = std::thread(&AudioContext::update, this);
         }
-
-        _contextIsInitialized = 1;
-        cv.notify_all();
     }
     else
     {
@@ -294,7 +286,7 @@ void AudioContext::handlePreRenderTasks(ContextRenderLock & r)
 
     // At the beginning of every render quantum, update the graph.
 
-    m_audioContextInterface->_currentTime = currentTime();
+    m_audioContextInterface->_currentTime.store(currentTime(), std::memory_order_relaxed);
 
     // check for pending connections
     if (m_internal->pendingParamConnections.size_approx() > 0 ||
@@ -597,57 +589,57 @@ void AudioContext::disconnectParam(std::shared_ptr<AudioParam> param, std::share
 
 void AudioContext::update()
 {
-    if (!m_isOfflineContext) { LOG_TRACE("Begin UpdateGraphThread"); }
-
-    const float frameLengthInMilliseconds = (sampleRate() / (float) AudioNode::ProcessingSizeInFrames) / 1000.f;  // = ~0.345ms @ 44.1k/128
-    const float graphTickDurationMs = frameLengthInMilliseconds * 16;  // = ~5.5ms
-    const uint32_t graphTickDurationUs = static_cast<uint32_t>(graphTickDurationMs * 1000.f);  // = ~5550us
-
-    ASSERT(frameLengthInMilliseconds);
-    ASSERT(graphTickDurationMs);
-    ASSERT(graphTickDurationUs);
-
-    // graphKeepAlive keeps the thread alive momentarily (letting tail tasks
-    // finish) even updateThreadShouldRun has been signaled.
-    while (updateThreadShouldRun != 0 || graphKeepAlive > 0)
+    if (m_isOfflineContext)
     {
-        if (updateThreadShouldRun > 0)
-            --updateThreadShouldRun;
+        // Offline rendering calls update() once per rendered quantum, directly on
+        // the rendering thread. It must dispatch queued events every call and
+        // never sleep or consume a run count.
+        if (m_internal->autoDispatchEvents)
+            dispatchEvents();
+        return;
+    }
 
-        // A `unique_lock` automatically acquires a lock on construction. The purpose of
-        // this mutex is to synchronize updates to the graph from the main thread,
-        // primarily through `connect(...)` and `disconnect(...)`.
-        std::unique_lock<std::mutex> lk;
+    while (updateThreadShouldRun.load(std::memory_order_acquire) != 0)
+    {
+        if (updateThreadShouldRun.load(std::memory_order_relaxed) > 0)
+            updateThreadShouldRun.fetch_sub(1, std::memory_order_acq_rel);
 
-        if (!m_isOfflineContext)
+        // Wait for an event notification or a short poll timeout. The mutex is
+        // released while waiting and is not held while dispatching user events,
+        // so a blocking event handler cannot stall the render callback's
+        // updateAutomaticPullNodes() critical section.
         {
-            lk = std::unique_lock<std::mutex>(m_updateMutex);
-            cv.wait_until(lk, std::chrono::steady_clock::now() + std::chrono::microseconds(5000)); // awake every five milliseconds
+            std::unique_lock<std::mutex> lk(m_updateMutex);
+            if (m_internal->autoDispatchEvents)
+            {
+                cv.wait_for(lk, std::chrono::microseconds(5000), [this]() {
+                    return updateThreadShouldRun.load(std::memory_order_acquire) == 0 ||
+                           m_internal->enqueuedEvents.size_approx() > 0;
+                });
+            }
+            else
+            {
+                cv.wait_for(lk, std::chrono::microseconds(5000), [this]() {
+                    return updateThreadShouldRun.load(std::memory_order_acquire) == 0;
+                });
+            }
         }
+
+        if (updateThreadShouldRun.load(std::memory_order_acquire) == 0)
+            break;
 
         if (m_internal->autoDispatchEvents)
             dispatchEvents();
-
-        {
-            const double now = currentTime();
-            const float delta = static_cast<float>(now - lastGraphUpdateTime);
-            if (delta <= 0.f) // no need to keep running if the graph is no longer updating
-                break;
-            lastGraphUpdateTime = static_cast<float>(now);
-            graphKeepAlive -= delta;
-        }
-
-        if (lk.owns_lock())
-            lk.unlock();
-
-        if (!updateThreadShouldRun)
-            break;
     }
+}
 
-    if (!m_isOfflineContext)
-    {
-        LOG_TRACE("End UpdateGraphThread");
-    }
+void AudioContext::stopGraphUpdateThread()
+{
+    updateThreadShouldRun.store(0, std::memory_order_release);
+    cv.notify_all();
+    if (graphUpdateThread.joinable() &&
+        graphUpdateThread.get_id() != std::this_thread::get_id())
+        graphUpdateThread.join();
 }
 
 void AudioContext::addAutomaticPullNode(std::shared_ptr<AudioNode> node)
@@ -656,7 +648,7 @@ void AudioContext::addAutomaticPullNode(std::shared_ptr<AudioNode> node)
     if (m_automaticPullNodes.find(node) == m_automaticPullNodes.end())
     {
         m_automaticPullNodes.insert(node);
-        m_automaticPullNodesNeedUpdating = true;
+        m_automaticPullNodesNeedUpdating.store(true, std::memory_order_release);
         if (!node->isScheduledNode())
         {
             node->_self->_scheduler.start(0);
@@ -671,7 +663,7 @@ void AudioContext::removeAutomaticPullNode(std::shared_ptr<AudioNode> node)
     if (it != m_automaticPullNodes.end())
     {
         m_automaticPullNodes.erase(it);
-        m_automaticPullNodesNeedUpdating = true;
+        m_automaticPullNodesNeedUpdating.store(true, std::memory_order_release);
     }
 }
 
@@ -682,20 +674,25 @@ void AudioContext::updateAutomaticPullNodes()
     /// add and remove doing a cv.notify.
     /// m_automaticPullNodes should be an add/remove vector
     /// m_renderingAutomaticPullNodes should be the actual live vector
-    if (m_automaticPullNodesNeedUpdating)
+    if (m_automaticPullNodesNeedUpdating.load(std::memory_order_acquire))
     {
         std::lock_guard<std::mutex> lock(m_updateMutex);
 
-        // Copy from m_automaticPullNodes to m_renderingAutomaticPullNodes.
-        m_renderingAutomaticPullNodes.resize(m_automaticPullNodes.size());
-
-        unsigned j = 0;
-        for (auto i = m_automaticPullNodes.begin(); i != m_automaticPullNodes.end(); ++i, ++j)
+        // Re-check under the lock; a control thread may have just published a
+        // newer list or another update may have consumed the flag.
+        if (m_automaticPullNodesNeedUpdating.load(std::memory_order_relaxed))
         {
-            m_renderingAutomaticPullNodes[j] = *i;
-        }
+            // Copy from m_automaticPullNodes to m_renderingAutomaticPullNodes.
+            m_renderingAutomaticPullNodes.resize(m_automaticPullNodes.size());
 
-        m_automaticPullNodesNeedUpdating = false;
+            unsigned j = 0;
+            for (auto i = m_automaticPullNodes.begin(); i != m_automaticPullNodes.end(); ++i, ++j)
+            {
+                m_renderingAutomaticPullNodes[j] = *i;
+            }
+
+            m_automaticPullNodesNeedUpdating.store(false, std::memory_order_release);
+        }
     }
 }
 
@@ -748,22 +745,28 @@ double AudioContext::currentTime() const
     auto dn = _destinationNode;
     if (dn)
         return dn->getSamplingInfo().current_time;
-    return 0.f;
+    return 0.0;
 }
 
 uint64_t AudioContext::currentSampleFrame() const
 {
-    return _destinationNode->getSamplingInfo().current_sample_frame;
+    auto dn = _destinationNode;
+    if (dn)
+        return dn->getSamplingInfo().current_sample_frame;
+    return 0;
 }
 
 double AudioContext::predictedCurrentTime() const
 {
-    auto info = _destinationNode->getSamplingInfo();
+    auto dn = _destinationNode;
+    if (!dn)
+        return 0.0;
+    auto info = dn->getSamplingInfo();
+    if (info.sampling_rate <= 0.0f)
+        return info.current_time;
     uint64_t t = info.current_sample_frame;
-    double val = t / info.sampling_rate;
-    auto t2 = std::chrono::high_resolution_clock::now();
-    int index = t & 1;
-
+    double val = t / static_cast<double>(info.sampling_rate);
+    int index = static_cast<int>(t & 1);
     if (!info.epoch[index].time_since_epoch().count())
         return val;
 
@@ -777,10 +780,11 @@ float AudioContext::sampleRate() const
     // scheduler, but DeviceNodes are not scheduled.
     // during construction of DeviceNodes, the device_callback will not yet be
     // ready, so bail out.
-    if (!_destinationNode)
+    auto dn = _destinationNode;
+    if (!dn)
         return 0.f;
 
-    return _destinationNode->getSamplingInfo().sampling_rate;
+    return dn->getSamplingInfo().sampling_rate;
 }
 
 void AudioContext::startOfflineRendering()
@@ -788,16 +792,16 @@ void AudioContext::startOfflineRendering()
     if (!m_isOfflineContext)
         throw std::runtime_error("context was not constructed for offline rendering");
     
-    if (!_destinationNode && !_destinationNode->device())
+    if (!_destinationNode || !_destinationNode->device())
         return;
-    
+
     _contextIsInitialized = 1;
     _destinationNode->device()->start();
 }
 
 void AudioContext::suspend()
 {
-    if (!_destinationNode && !_destinationNode->device())
+    if (!_destinationNode || !_destinationNode->device())
         return;
 
     _destinationNode->device()->stop();
@@ -806,7 +810,7 @@ void AudioContext::suspend()
 // if the context was suspended, resume the progression of time and processing in the audio context
 void AudioContext::resume()
 {
-    if (!_destinationNode && !_destinationNode->device())
+    if (!_destinationNode || !_destinationNode->device())
         return;
 
     _destinationNode->device()->start();
@@ -815,6 +819,8 @@ void AudioContext::resume()
 void AudioContext::close()
 {
     suspend();
+    if (!m_isOfflineContext)
+        stopGraphUpdateThread();
     _destinationNode.reset();
 }
 

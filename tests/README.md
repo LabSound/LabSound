@@ -21,6 +21,8 @@ test explicitly supplies them.
 | `tools/refresh_golden_corpus.sh` | Convenience script to refresh `golden/v1` and stamp the current git commit into the manifest |
 | `assets/` | Small checked-in codec fixtures (`ref_440.flac`, `.mp3`, `.opus`, `voice_excerpt.ogg`) for media I/O tests |
 | `tools/generate_audio_io_assets.sh` | Regenerates the codec fixtures with ffmpeg (dev-time only; no runtime dependency) |
+| `manual/HRTF_LISTENING.md` | Manual/subjective HRTF listening checklist (explicitly not run in CI) |
+| `manual/REALTIME_DEVICE_SMOKE.md` | Manual per-platform real audio-device smoke checklist/evidence template (explicitly not run in CI) |
 | `audio_quality_test.cpp` | Self-test for the quality helpers and deterministic thresholds |
 | `audio_diff.{h,cpp}` + `audio_diff_bus.h` | Time-domain/SNR/spectral audio comparison helpers (compiled into `labsound_test_support`) |
 | `LabSoundTest.cmake` | `labsound_add_test(...)` CTest registration helper with labels |
@@ -357,6 +359,122 @@ auditable, owned, linked to an issue, scoped to the tool/configuration, and
 reviewed on dependency upgrades; blanket disabling or global suppressions
 are not allowed.
 
+## Realtime callback path audit
+
+`realtime_callback_audit_test` (labels `rigor;realtime;callback;threading;audit`)
+is a headless audit of the device callback/transport path. It uses the real
+offline `AudioDevice_Null`, the real `AudioDevice_Mockaudio` backend, and a
+test-local deterministic callback device (`AuditDevice`) that models bounded
+128-frame quantum splitting without opening audio hardware:
+
+- **Null/offline transport (`AudioDevice_Null`):** `startOfflineRendering()`
+  starts the device; `offlineRender()` advances exact frame/time accounting and
+  `AudioContext::update()` dispatches queued offline events on **every** rendered
+  quantum (previously only the first); `suspend()`/`resume()`, destination
+  `reset()`, and `backendReinitialize()` update `isRunning()` deterministically
+  (idempotent repeated suspend/resume); `suspend()`/`resume()` before a
+  destination exists and after `close()` are safe; timing queries return zero
+  after `close()` when no destination is attached. `AudioDevice_Null::render()`
+  reports 0 frames and leaves caller buffers untouched. Documented limitation:
+  the explicit offline render driver ignores NullDevice transport state, so
+  `offlineRender()` still advances time while suspended.
+- **MockAudio backend:** real `AudioDevice_Mockaudio` start/stop/`isRunning()`
+  state, queued connect resolution on render, interleaved stereo clipping to
+  `[-1, 1]`, suspend rejecting render (returns 0, leaves output untouched) and
+  resume restarting, capture-buffer-full flipping `isRunning()` false and
+  rejecting later render, and WAV output written from the callback when the
+  buffer fills (documented callback-path file-I/O limitation). Fixes: render no
+  longer double-counts frames (`rendered += 128` plus copied samples), render
+  buses are preallocated, and transport state/buffer-full flags are atomic.
+- **Bounded callback processing, transport and stats (`AuditDevice`):**
+  callbacks requesting arbitrary frame counts (`1, 17, 64, 127, 128, 129, 255,
+  1000`) are split into bounded `<= ceil(frames/128)+1` processing quanta with
+  exact remainder buffering; output guard canaries prove writes stay exactly
+  within the requested interleaved buffer; output is finite/continuous/accepted
+  across callback splits. Transport frame/time/rate is exact
+  (`frame == renderedQuanta * 128`, `time == frame / rate`), including across
+  fractional callbacks, and matches the lock-free destination sampling snapshot.
+  Test-device stats cover callback/requested/rendered frames, rendered quanta,
+  peak (pre-clip), clipped samples, non-finite samples, underrun callbacks /
+  zero-filled frames, stopped callbacks, and remainder state. Suspend rejects
+  callbacks with zero-fill and freezes transport; resume continues from the
+  exact frame count; a hot graph (`0.8 * 3.0 = 2.4`) reports peak `2.4`, counts
+  every clipped channel sample, and outputs hard-limited `+1.0`.
+- **Control-vs-render thread contract:** a dedicated callback thread renders
+  continuously while a control thread queues `connect()`/`disconnect()` graph
+  edits, enqueues 64 events, and repeatedly adds/removes an automatic pull node.
+  Queued connects apply on the callback thread; summed (`0.25 + 0.5 = 0.75`) and
+  disconnected levels converge to expected values; all events dispatch on the
+  context update thread (never on the callback or control thread); no deadlocks
+  or TSan reports. Suspend/resume device transport state is atomic.
+- **Callback allocation audit:** test-local global `operator new`/`delete`
+  instrumentation counts C++ heap allocations on the callback thread. After
+  warm-up, a representative 4-node graph
+  (`Oscillator -> BiquadFilter -> Gain -> StereoPanner -> destination`) performs
+  **zero C++ heap allocations over 16 steady-state callbacks**. The audit
+  self-tests its counter first. Caveats documented under realtime limitations
+  below: C `calloc` in `AudioArray` is outside the operator-new counter;
+  runtime graph edits/connection fades, channel-count changes, WaveShaper
+  oversampling/curve swap, Convolver impulse swap, RecorderNode /
+  TextureRecorderNode / SpectralMonitor, and SampledAudioNode scheduling can
+  allocate or lock on the callback thread.
+
+### Realtime limitations and manual device smoke
+
+The following are current library limitations, not covered as pass criteria in
+headless CI:
+
+- **No public underrun/peak/transport counter API.** The public transport
+  surface is `AudioDevice::isRunning()`, `SamplingInfo` published atomically by
+  `AudioDestinationNode::getSamplingInfo()` (value snapshot), and
+  `AudioContext::currentTime()/currentSampleFrame()/predictedCurrentTime()/sampleRate()`.
+  RtAudio ignores its callback `status` argument; miniaudio's data callback does
+  not inspect underrun flags; backends hard-clip output via `vclip` but do not
+  expose peak/clip/underrun statistics. The `AuditDevice` stats in the test are
+  a deterministic harness contract; per-platform hardware evidence must record
+  audible dropouts/peaks manually.
+- **Not hard realtime/wait-free.** Even in steady state the callback acquires
+  the context render mutex (`ContextRenderLock::m_renderLock`) and
+  parameter-timeline evaluation uses a non-blocking `try_lock` per parameter.
+  Graph edits (`connect`/`disconnect`/pending fade), automatic-pull list
+  updates (`m_updateMutex`), channel-count changes (`AudioBus` allocation),
+  WaveShaper/Convolver/RecorderNode/TextureRecorderNode/SpectralMonitor locks
+  and data mutations, and event enqueue (`onended` -> lock-free queue push plus
+  `cv.notify_all()` wake) can lock/allocate/syscall on the callback thread.
+  Keep graph topology and heavy allocation on the control side; avoid blocking
+  callbacks.
+- **Control-thread mutation contract.** Queue-based realtime `connect()`,
+  `disconnect()`, `connectParam()`, `disconnectParam()`, `enqueueEvent()`,
+  `addAutomaticPullNode()`/`removeAutomaticPullNode()`, and
+  `suspend()`/`resume()` are exercised concurrently with rendering. Direct
+  unsynchronized `AudioParam`/`AudioSetting` mutation while rendering remains
+  unsupported (existing concurrency contract section): use the timeline
+  scheduling API or serialize externally. Creating/destroying contexts, HRTF
+  loading, and FFT teardown remain serialized application responsibilities.
+- **Update thread lifecycle.** The realtime update thread now stays alive until
+  `close()`/destruction (previously it exited as soon as audio time did not
+  advance, breaking event dispatch after suspend/resume). `close()` stops and
+  joins it; events queued after close are not dispatched; `suspend()`/`resume()`
+  only control device transport. Offline contexts dispatch events synchronously
+  from `update()` during explicit rendering and ignore `suspend()` for time
+  progression.
+- **Backend-specific constraints.** RtAudio keeps a process-global `RtAudio`
+  context (one realtime RtAudio context/device at a time; concurrent creation or
+  destruction is unsupported). miniaudio reference-counts its shared context and
+  serializes device enumeration with a mutex; its capture ring drops input on
+  overflow without reporting underrun stats. `AudioDevice_Mockaudio` is a
+  test/dev backend (capture file I/O and WAV write inside `render`, no input
+  capture). RtAudio/miniaudio/mock transport now uses exact frame accounting
+  (the previous epoch-bit-in-frame-count drift was fixed), and initial callback
+  buses are preallocated; RtAudio can still reallocate if a callback delivers
+  more than 128 frames.
+- **Hardware smoke evidence required.** Headless tests do not prove a real
+  device/driver works. Required per-platform device checks (device enumeration,
+  start/audible output, clipping, suspend/resume, lifecycle stress,
+  reinitialize/route change, runtime graph updates, multi-context input,
+  long soak) and the evidence template are in
+  `tests/manual/REALTIME_DEVICE_SMOKE.md`.
+
 ## Soak lifecycle coverage
 
 `soak_lifecycle_test` (labels `rigor;soak;lifecycle`) provides long-run
@@ -620,6 +738,44 @@ decode/encode boundary paths and deterministic error handling:
   leaked libnyquist `FILE*` handles on corrupt files). `MakeBusFromMemory`
   rejects buffers shorter than the magic-scan minimum, validates WAV buffers,
   and catches decoder exceptions returning null deterministically.
+
+## HRTF and spatial objective quality
+
+`hrtf_objective_quality_test` (labels `rigor;hrtf;quality;spatial;objective`)
+exercises the checked-in IRCAM `assets/hrtf` assets at 48 kHz with impulse and
+continuous multisine stimuli:
+
+- **ITD/ILD and spectral symmetry:** front `(0,0,-1)` is centered (`|ITD| <= 1`
+  sample, `|ILD| < 0.25 dB`, left/right impulse spectra cosine `> 0.9995`);
+  azimuths `±15°`, `±45°`, `±90°` show the expected ITD/ILD sign and smooth
+  monotonic progression from left to right; lateral left/right spectra differ
+  (cosine `< 0.95`) and the near-ear spectral centroid is brighter than the
+  shadowed ear; front elevations `±45°` remain centered and finite.
+- **Spectral continuity and interpolation:** nearby azimuth spectra are more
+  similar than far ones (front→15°/45°/90° cosine bounds), and sweeping across
+  adjacent HRTF azimuth grid bins (`1.875°` spacing) plus half-bin midpoints
+  stays smooth: consecutive spectral cosine `>= 0.995`, ILD step `<= 2 dB`,
+  ITD step `<= 2` samples, and bounded total ILD span.
+- **Moving source/listener continuity:** a continuous 8-partial multisine
+  source moves `-45° -> +45°` (source moved while listener fixed), and a fixed
+  source is re-panned by moving the listener across the front. Both finite,
+  bounded, click-free crossfades (max first-difference bounded relative to
+  static baseline), no dropout blocks, and the moving-source tail converges to
+  the static target ILD within `0.6 dB` and ITD within 3 samples.
+- **EqualPower fallback:** HRTF model without a loaded database returns finite
+  silence (documented safe fallback), while `EQUALPOWER` panning remains
+  unaffected by failed HRTF loads and matches analytic left/right/front gains.
+  HRTF does not automatically crossfade to EqualPower in this baseline.
+- **Missing/corrupt diagnostics and reload/teardown:** missing/malformed HRTF
+  directories return false, leave `defaultHRTFDatabase()` null, and render
+  finite silence on HRTF panners; a same-context `valid -> corrupt -> valid`
+  reload sequence returns `true,false,true`, reproduces fresh-baseline output
+  within `1e-6`, and releases the loader/static pointer on teardown.
+
+**Manual perceptual listening checks are intentionally separate from CI** and
+documented in `tests/manual/HRTF_LISTENING.md` (headphone setup, center image,
+lateralization, elevation, smooth motion, head-shadow spectrum, HRTF vs
+EqualPower, failed-load and reload/teardown observations).
 
 ## Node-specific wiring notes
 

@@ -150,6 +150,20 @@ labsound_add_test(
         "LABSOUND_TEST_CODEC_DIR=\"${LABSOUND_ROOT}/tests/assets\"")
 
 labsound_add_test(
+    NAME realtime_callback_audit_test
+    SOURCES realtime_callback_audit_test.cpp
+    LABELS rigor realtime callback threading audit)
+target_link_libraries(realtime_callback_audit_test PRIVATE LabSoundMock)
+
+labsound_add_test(
+    NAME hrtf_objective_quality_test
+    SOURCES hrtf_objective_quality_test.cpp
+    LABELS rigor hrtf quality spatial objective
+    DEFINES
+        "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\"")
+target_include_directories(hrtf_objective_quality_test PRIVATE "${LABSOUND_ROOT}/src")
+
+labsound_add_test(
     NAME hrtf_loader_regression_test
     SOURCES hrtf_loader_regression_test.cpp
     LABELS rigor regression hrtf

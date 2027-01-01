@@ -13,12 +13,12 @@
 #include <algorithm>
 #include <iostream>
 
-#include "LabSound/core/ConcurrentQueue.h"
+#include "concurrentqueue/concurrentqueue.h"
 
 namespace lab
 {
 
-lab::ConcurrentQueue<std::shared_ptr<AudioSummingJunction>> s_dirtySummingJunctions;
+moodycamel::ConcurrentQueue<std::shared_ptr<AudioSummingJunction>> s_dirtySummingJunctions;
 
 namespace
 {
@@ -29,7 +29,7 @@ void AudioSummingJunction::handleDirtyAudioSummingJunctions(ContextRenderLock & 
 {
     ASSERT(r.context());
     std::shared_ptr<AudioSummingJunction> asj;
-    while (s_dirtySummingJunctions.try_pop(asj))
+    while (s_dirtySummingJunctions.try_dequeue(asj))
         asj->updateRenderingState(r);
 }
 

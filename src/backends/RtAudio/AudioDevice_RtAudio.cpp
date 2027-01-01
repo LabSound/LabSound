@@ -170,6 +170,19 @@ void AudioDevice_RtAudio::createContext()
 
     samplingInfo.epoch[0] = samplingInfo.epoch[1] = std::chrono::high_resolution_clock::now();
 
+    // Preallocate the render/input buses so the first audio callback does not
+    // allocate. RtAudio is opened with a 128-frame suggested buffer.
+    if (_outConfig.desired_channels)
+    {
+        _renderBus.reset(new AudioBus(_outConfig.desired_channels, AudioNode::ProcessingSizeInFrames, true));
+        _renderBus->setSampleRate(authoritativeDeviceSampleRateAtRuntime);
+    }
+    if (_inConfig.desired_channels)
+    {
+        _inputBus.reset(new AudioBus(_inConfig.desired_channels, AudioNode::ProcessingSizeInFrames, true));
+        _inputBus->setSampleRate(authoritativeDeviceSampleRateAtRuntime);
+    }
+
     try
     {
         g_rtaudio_ctx->openStream(
@@ -317,12 +330,13 @@ void AudioDevice_RtAudio::render(
         }
     }
 
-    // Update sampling info
-    const int32_t index = 1 - (samplingInfo.current_sample_frame & 1);
-    const uint64_t t = samplingInfo.current_sample_frame & ~1;
+    // Update sampling info with exact frame accounting. The old expression
+    // encoded the epoch ping-pong bit into current_sample_frame and drifted
+    // time by one frame on alternating callbacks.
     samplingInfo.sampling_rate = authoritativeDeviceSampleRateAtRuntime;
-    samplingInfo.current_sample_frame = t + numberOfFrames + index;
+    samplingInfo.current_sample_frame += static_cast<uint64_t>(numberOfFrames);
     samplingInfo.current_time = samplingInfo.current_sample_frame / static_cast<double>(samplingInfo.sampling_rate);
+    const int32_t index = static_cast<int32_t>(samplingInfo.current_sample_frame & 1);
     samplingInfo.epoch[index] = std::chrono::high_resolution_clock::now();
 
     // Pull on the graph

@@ -9,6 +9,7 @@
 #include "LabSound/core/AudioNode.h"
 #include "LabSound/core/ConcurrentQueue.h"
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -25,7 +26,8 @@ class AudioDevice_Mockaudio : public AudioDevice
     size_t _bufferSize = 0;
     size_t _currentBufferPosition = 0;
     std::string _wavFilePath;
-    bool _bufferFull = false;
+    std::atomic<bool> _bufferFull {false};
+    std::atomic<bool> _isRunning {false};
     
     int _remainder = 0;
 
@@ -50,7 +52,7 @@ public:
     void writeToWavFile();
     
     // Check if buffer is full
-    bool isBufferFull() const { return _bufferFull; }
+    bool isBufferFull() const { return _bufferFull.load(std::memory_order_acquire); }
     
     static std::vector<AudioDeviceInfo> MakeAudioDeviceList();
 };

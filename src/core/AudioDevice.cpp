@@ -127,8 +127,35 @@ AudioDestinationNode::AudioDestinationNode(
     // with a valid sample rate before the first frame so we make our best guess here
     _last_info = {};
     _last_info.sampling_rate = _platformAudioDevice->getOutputConfig().desired_samplerate;
+    publishSamplingInfo(_last_info);
 
     initialize();
+}
+
+void AudioDestinationNode::publishSamplingInfo(const SamplingInfo & info)
+{
+    using namespace std::chrono;
+    const auto e0 = duration_cast<nanoseconds>(info.epoch[0].time_since_epoch()).count();
+    const auto e1 = duration_cast<nanoseconds>(info.epoch[1].time_since_epoch()).count();
+    _publishedSampleRate.store(info.sampling_rate, std::memory_order_relaxed);
+    _publishedTime.store(info.current_time, std::memory_order_relaxed);
+    _publishedEpochNs[0].store(static_cast<int64_t>(e0), std::memory_order_relaxed);
+    _publishedEpochNs[1].store(static_cast<int64_t>(e1), std::memory_order_relaxed);
+    _publishedSampleFrame.store(info.current_sample_frame, std::memory_order_release);
+}
+
+SamplingInfo AudioDestinationNode::getSamplingInfo() const
+{
+    using namespace std::chrono;
+    SamplingInfo info {};
+    info.current_sample_frame = _publishedSampleFrame.load(std::memory_order_acquire);
+    info.current_time = _publishedTime.load(std::memory_order_relaxed);
+    info.sampling_rate = _publishedSampleRate.load(std::memory_order_relaxed);
+    const auto e0 = static_cast<int64_t>(_publishedEpochNs[0].load(std::memory_order_relaxed));
+    const auto e1 = static_cast<int64_t>(_publishedEpochNs[1].load(std::memory_order_relaxed));
+    info.epoch[0] = high_resolution_clock::time_point(duration_cast<high_resolution_clock::duration>(nanoseconds(e0)));
+    info.epoch[1] = high_resolution_clock::time_point(duration_cast<high_resolution_clock::duration>(nanoseconds(e1)));
+    return info;
 }
 
 void AudioDestinationNode::render(AudioSourceProvider* provider,
@@ -140,6 +167,7 @@ void AudioDestinationNode::render(AudioSourceProvider* provider,
     ProfileScope profile(_self->graphTime);
     pull_graph(_context, input(0).get(), src, dst, frames, info, provider);
     _last_info = info;
+    publishSamplingInfo(_last_info);
     profile.finalize();
     selfProfile.finalize();
 }
@@ -175,6 +203,7 @@ void AudioDestinationNode::offlineRender(AudioBus * dst, int framesToProcess)
         _last_info.current_time = _last_info.current_sample_frame / static_cast<double>(_last_info.sampling_rate);
         _last_info.epoch[index] += std::chrono::nanoseconds {
                 static_cast<uint64_t>(1.e9 * (double) framesToProcess / (double) offlineRenderSizeQuantum)};
+        publishSamplingInfo(_last_info);
 
         framesToProcess -= offlineRenderSizeQuantum;
     }
@@ -198,6 +227,8 @@ void AudioDestinationNode::uninitialize()
 
 void AudioDestinationNode::reset(ContextRenderLock &)
 {
+    if (!_platformAudioDevice)
+        return;
     _platformAudioDevice->stop();
     _platformAudioDevice->start();
 }
