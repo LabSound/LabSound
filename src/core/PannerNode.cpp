@@ -351,7 +351,7 @@ void PannerNode::getAzimuthElevation(ContextRenderLock & r, double * outAzimuth,
         positionY()->value(),
         positionZ()->value()};
 
-    sourceListener = normalize(sourceListener - listenerPosition);
+    sourceListener = sourceListener - listenerPosition;
 
     if (is_zero(sourceListener))
     {
@@ -360,6 +360,8 @@ void PannerNode::getAzimuthElevation(ContextRenderLock & r, double * outAzimuth,
         *outElevation = 0.0;
         return;
     }
+
+    sourceListener = normalize(sourceListener);
 
     // Align axes
     /// @fixme these values should be per sample, not per quantum

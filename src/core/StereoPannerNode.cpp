@@ -242,7 +242,7 @@ private:
 using namespace std;
 
 static AudioParamDescriptor s_spParams[] = {
-    {"pan", "PAN", 0.5, 0.0, 1.0}, nullptr};
+    {"pan", "PAN", 0.0, -1.0, 1.0}, nullptr};
 
 AudioNodeDescriptor * StereoPannerNode::desc()
 {

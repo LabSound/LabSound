@@ -14,7 +14,9 @@
 #include "LabSound/extended/Registry.h"
 #include "LabSound/extended/VectorMath.h"
 
+#include <algorithm>
 #include <cfloat>
+#include <cstring>
 
 using namespace lab;
 
@@ -156,8 +158,6 @@ SupersawNode::~SupersawNode()
 
 void SupersawNode::process(ContextRenderLock & r, int bufferSize)
 {
-    internalNode->update(r, true);
-
     AudioBus * outputBus = output(0)->bus(r);
 
     if (!isInitialized() || !outputBus->numberOfChannels())
@@ -166,12 +166,35 @@ void SupersawNode::process(ContextRenderLock & r, int bufferSize)
         return;
     }
 
+    // Honor the scheduler's active envelope so stop() silences the node.
+    const int activeOffset = _self->_scheduler._renderOffset;
+    const int activeLength = _self->_scheduler._renderLength;
+    if (activeLength <= 0)
+    {
+        outputBus->zero();
+        return;
+    }
+
+    internalNode->update(r, true);
+
     AudioBus * dst = nullptr;
     internalNode->gainNode->input(0)->bus(r)->zero();
     /*AudioBus * renderedBus =*/ internalNode->gainNode->input(0)->pull(r, dst, bufferSize);
     internalNode->gainNode->process(r, bufferSize);
     AudioBus * inputBus = internalNode->gainNode->output(0)->bus(r);
     outputBus->copyFrom(*inputBus);
+
+    const int quantumFrames = static_cast<int>(AudioNode::ProcessingSizeInFrames);
+    const int activeEnd = std::min(activeOffset + activeLength, quantumFrames);
+    for (int c = 0; c < outputBus->numberOfChannels(); ++c)
+    {
+        float * dstData = outputBus->channel(c)->mutableData();
+        if (activeOffset > 0)
+            memset(dstData, 0, sizeof(float) * std::min(activeOffset, quantumFrames));
+        if (activeEnd < quantumFrames)
+            memset(dstData + std::max(0, activeEnd), 0,
+                   sizeof(float) * (quantumFrames - std::max(0, activeEnd)));
+    }
     outputBus->clearSilentFlag();
 }
 

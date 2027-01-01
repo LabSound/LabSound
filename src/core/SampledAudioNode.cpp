@@ -501,6 +501,17 @@ namespace lab {
         for (int i = 0; i < dstChannelCount; ++i)
             output(0)->bus(r)->zero();
 
+        // Honor the scheduled source envelope. stop() drives _renderLength to
+        // zero at/after the stop boundary; without this check SampledAudioNode
+        // would keep rendering its active schedules past stop().
+        const int activeOffset = _self->_scheduler._renderOffset;
+        const int activeLength = _self->_scheduler._renderLength;
+        if (activeLength <= 0) {
+            if (diagnosing_silence)
+                ac->diagnosed_silence("SampledAudioNode::scheduler active length is zero");
+            return;
+        }
+
         // silence the outputs if there's nothing to play.
         int schedule_count = static_cast<int>(_internals->scheduled.size());
         if (!schedule_count || !srcBus) {
@@ -562,6 +573,20 @@ namespace lab {
                 if (_self->_scheduler._onEnded)
                     r.context()->enqueueEvent(_self->_scheduler._onEnded);
             }
+        }
+
+        // Keep rendered output inside the scheduler's active span (for example
+        // a stop() boundary inside a quantum).
+        const int quantumFrames = static_cast<int>(AudioNode::ProcessingSizeInFrames);
+        const int activeEnd = std::min(activeOffset + activeLength, quantumFrames);
+        for (int i = 0; i < dstChannelCount; ++i)
+        {
+            float* dst = output(0)->bus(r)->channel(i)->mutableData();
+            if (activeOffset > 0)
+                memset(dst, 0, sizeof(float) * std::min(activeOffset, quantumFrames));
+            if (activeEnd < quantumFrames)
+                memset(dst + std::max(0, activeEnd), 0,
+                       sizeof(float) * (quantumFrames - std::max(0, activeEnd)));
         }
     }
 

@@ -1,3 +1,149 @@
+include("${CMAKE_CURRENT_SOURCE_DIR}/LabSoundTest.cmake")
+
+find_package(Threads REQUIRED)
+
+add_library(labsound_test_support STATIC
+    support/NodeTestFixture.cpp
+    support/AudioQuality.cpp
+    audio_diff.cpp)
+target_include_directories(labsound_test_support PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${LABSOUND_ROOT}/include"
+    "${LABSOUND_ROOT}/third_party")
+target_link_libraries(labsound_test_support PUBLIC
+    LabSound
+    libnyquist::libnyquist
+    Threads::Threads)
+target_compile_features(labsound_test_support PUBLIC cxx_std_17)
+
+labsound_add_test(
+    NAME node_test_fixture_test
+    SOURCES node_test_fixture_test.cpp
+    LABELS smoke harness)
+
+labsound_add_test(
+    NAME audio_quality_test
+    SOURCES audio_quality_test.cpp
+    LABELS unit audio quality)
+
+# Minimal NodeTestFixture example; see tests/README.md for the per-node pattern.
+labsound_add_test(
+    NAME example_node_smoke_test
+    SOURCES example_node_smoke_test.cpp
+    LABELS smoke example)
+
+labsound_add_test(
+    NAME oscillator_node_smoke_test
+    SOURCES oscillator_node_smoke_test.cpp
+    LABELS smoke node oscillator)
+
+labsound_add_test(
+    NAME lifecycle_smoke_test
+    SOURCES lifecycle_smoke_test.cpp
+    LABELS smoke lifecycle
+    DEFINES "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\"")
+
+labsound_add_test(
+    NAME concurrency_smoke_test
+    SOURCES concurrency_smoke_test.cpp
+    LABELS smoke concurrency)
+
+labsound_add_test(
+    NAME sampledaudio_node_smoke_test
+    SOURCES sampledaudio_node_smoke_test.cpp
+    LABELS smoke node sampledaudio
+    DEFINES "LABSOUND_TEST_SAMPLE_DIR=\"${LABSOUND_ROOT}/assets/samples\"")
+
+labsound_add_test(
+    NAME panner_node_smoke_test
+    SOURCES panner_node_smoke_test.cpp
+    LABELS smoke node panner)
+
+labsound_add_test(
+    NAME pwm_node_smoke_test
+    SOURCES pwm_node_smoke_test.cpp
+    LABELS smoke node pwm)
+
+labsound_add_test(
+    NAME graph_wiring_smoke_test
+    SOURCES graph_wiring_smoke_test.cpp
+    LABELS smoke graph_wiring)
+
+labsound_add_test(
+    NAME noise_node_smoke_test
+    SOURCES noise_node_smoke_test.cpp
+    LABELS smoke node noise)
+
+labsound_add_test(
+    NAME polyblep_node_smoke_test
+    SOURCES polyblep_node_smoke_test.cpp
+    LABELS smoke node polyblep)
+
+labsound_add_test(
+    NAME supersaw_node_smoke_test
+    SOURCES supersaw_node_smoke_test.cpp
+    LABELS smoke node supersaw)
+
+labsound_add_test(
+    NAME sfxr_node_smoke_test
+    SOURCES sfxr_node_smoke_test.cpp
+    LABELS smoke node sfxr)
+
+labsound_add_test(
+    NAME adsr_node_smoke_test
+    SOURCES adsr_node_smoke_test.cpp
+    LABELS smoke node adsr)
+
+labsound_add_test(
+    NAME gain_node_smoke_test
+    SOURCES gain_node_smoke_test.cpp
+    LABELS smoke node gain)
+
+labsound_add_test(
+    NAME biquadfilter_node_smoke_test
+    SOURCES biquadfilter_node_smoke_test.cpp
+    LABELS smoke node biquadfilter)
+
+labsound_add_test(
+    NAME convolver_node_smoke_test
+    SOURCES convolver_node_smoke_test.cpp
+    LABELS smoke node convolver)
+
+labsound_add_test(
+    NAME delay_node_smoke_test
+    SOURCES delay_node_smoke_test.cpp
+    LABELS smoke node delay)
+
+labsound_add_test(
+    NAME dynamicscompressor_node_smoke_test
+    SOURCES dynamicscompressor_node_smoke_test.cpp
+    LABELS smoke node dynamicscompressor)
+
+labsound_add_test(
+    NAME peakcomp_node_smoke_test
+    SOURCES peakcomp_node_smoke_test.cpp
+    LABELS smoke node peakcomp)
+
+labsound_add_test(
+    NAME stereopanner_node_smoke_test
+    SOURCES stereopanner_node_smoke_test.cpp
+    LABELS smoke node stereopanner)
+
+labsound_add_test(
+    NAME audiodestination_node_smoke_test
+    SOURCES audiodestination_node_smoke_test.cpp
+    LABELS smoke node audiodestination)
+
+labsound_add_test(
+    NAME node_wiring_smoke_test
+    SOURCES node_wiring_smoke_test.cpp
+    LABELS smoke node wiring)
+
+labsound_add_test(
+    NAME pwm_node_oracle_test
+    SOURCES pwm_node_oracle_test.cpp
+    LABELS oracle node pwm)
+
 add_executable(audio_diff_test
     audio_diff_test.cpp
     audio_diff.cpp)
@@ -14,6 +160,7 @@ target_compile_features(audio_diff_test PRIVATE cxx_std_17)
 set_target_properties(audio_diff_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY bin)
 add_test(NAME audio_diff_test COMMAND audio_diff_test)
+set_tests_properties(audio_diff_test PROPERTIES LABELS "labsound;unit;audio")
 
 add_executable(audio_texture_test audio_texture_test.cpp)
 target_include_directories(audio_texture_test PRIVATE
@@ -32,6 +179,7 @@ target_compile_features(audio_texture_test PRIVATE cxx_std_17)
 set_target_properties(audio_texture_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_test(NAME audio_texture_test COMMAND audio_texture_test)
+set_tests_properties(audio_texture_test PROPERTIES LABELS "labsound;unit;texture")
 
 add_test(NAME audio_texture_cli_parity_test
     COMMAND "${CMAKE_COMMAND}"
@@ -40,6 +188,8 @@ add_test(NAME audio_texture_cli_parity_test
         "-DINPUT=${LABSOUND_ROOT}/assets/samples/sin440-22050.wav"
         "-DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/audio_texture_cli_parity"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/audio_texture_cli_parity.cmake")
+set_tests_properties(audio_texture_cli_parity_test PROPERTIES
+    LABELS "labsound;unit;texture;parity")
 
 add_executable(pwm_node_test pwm_node_test.cpp)
 target_include_directories(pwm_node_test PRIVATE
@@ -55,3 +205,4 @@ target_compile_features(pwm_node_test PRIVATE cxx_std_17)
 set_target_properties(pwm_node_test PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 add_test(NAME pwm_node_test COMMAND pwm_node_test)
+set_tests_properties(pwm_node_test PROPERTIES LABELS "labsound;smoke;node;pwm")

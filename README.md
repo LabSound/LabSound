@@ -70,6 +70,8 @@ For a top-level build, LabSound also builds its CTest test suite and command-lin
 ctest --test-dir build --output-on-failure
 ```
 
+See `tests/README.md` for the fixture-based node test harness, CTest labels, and the smoke/oracle node vertical pattern.
+
 On Linux, a backend must be selected, using one of ALSA, Pulse, or Jack. To build with ALSA:
 
 ```sh

@@ -11,6 +11,16 @@ project(LabSound)
 
 include(CTest)
 
+option(LABSOUND_ENABLE_TSAN "Instrument LabSound and tests with ThreadSanitizer" OFF)
+if(LABSOUND_ENABLE_TSAN)
+    if(MSVC)
+        message(FATAL_ERROR "LABSOUND_ENABLE_TSAN is not wired for MSVC in this build")
+    endif()
+    message(STATUS "LabSound: enabling ThreadSanitizer instrumentation")
+    add_compile_options(-fsanitize=thread -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=thread)
+endif()
+
 set(_LABSOUND_IS_TOP_LEVEL OFF)
 if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(_LABSOUND_IS_TOP_LEVEL ON)

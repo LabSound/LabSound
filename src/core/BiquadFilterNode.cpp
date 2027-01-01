@@ -12,6 +12,7 @@
 
 #include "internal/Biquad.h"
 #include <algorithm>
+#include <cstring>
 
 namespace lab
 {
@@ -69,6 +70,19 @@ public:
     virtual void process(ContextRenderLock & r,  const lab::AudioBus * sourceBus, lab::AudioBus * destinationBus, int framesToProcess) override
     {
         int numberOfChannels = std::min(sourceBus->numberOfChannels(), destinationBus->numberOfChannels());
+
+        // FilterType::NONE is an explicit pass-through/bypass mode.
+        if (m_type->valueUint32() == static_cast<uint32_t>(FilterType::FILTER_NONE))
+        {
+            for (int ch = 0; ch < numberOfChannels; ++ch)
+            {
+                memcpy(destinationBus->channel(ch)->mutableData(),
+                       sourceBus->channel(ch)->data(),
+                       sizeof(float) * static_cast<size_t>(framesToProcess));
+            }
+            return;
+        }
+
         for (int i = m_filters.size(); i < numberOfChannels; ++i)
         {
             m_filters.emplace_back(std::make_unique<Biquad>());
