@@ -1,0 +1,90 @@
+name: Sanitizers
+
+on: [push, pull_request]
+
+env:
+  BUILD_TYPE: RelWithDebInfo
+
+jobs:
+  asan-ubsan:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v2
+      with:
+        submodules: recursive
+
+    - name: Install dependencies
+      run: sudo apt-get update && sudo apt-get install -yq pulseaudio libpulse-dev ninja-build
+
+    - name: Configure (ASan + UBSan)
+      run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DLABSOUND_ENABLE_ASAN=ON -DLABSOUND_ENABLE_UBSAN=ON -DLABSOUND_BUILD_TOOLS=OFF
+
+    - name: Build
+      run: cmake --build build -j 2
+
+    - name: Test
+      env:
+        ASAN_OPTIONS: abort_on_error=1
+        UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      run: ctest --test-dir build --output-on-failure
+
+  lsan:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v2
+      with:
+        submodules: recursive
+
+    - name: Install dependencies
+      run: sudo apt-get update && sudo apt-get install -yq pulseaudio libpulse-dev ninja-build
+
+    - name: Configure (LeakSanitizer)
+      run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DLABSOUND_ENABLE_LSAN=ON -DLABSOUND_BUILD_TOOLS=OFF
+
+    - name: Build
+      run: cmake --build build -j 2
+
+    - name: Test
+      env:
+        LSAN_OPTIONS: report_objects=1:exitcode=23
+      run: ctest --test-dir build --output-on-failure
+
+  tsan:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v2
+      with:
+        submodules: recursive
+
+    - name: Install dependencies
+      run: sudo apt-get update && sudo apt-get install -yq pulseaudio libpulse-dev ninja-build
+
+    - name: Configure (ThreadSanitizer)
+      run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DLABSOUND_ENABLE_TSAN=ON -DLABSOUND_BUILD_TOOLS=OFF
+
+    - name: Build
+      run: cmake --build build -j 2
+
+    - name: Test
+      env:
+        TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+      run: ctest --test-dir build --output-on-failure
+
+  asan-ubsan-macos:
+    runs-on: macos-latest
+    steps:
+    - uses: actions/checkout@v2
+      with:
+        submodules: recursive
+
+    - name: Configure (ASan + UBSan)
+      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DLABSOUND_ENABLE_ASAN=ON -DLABSOUND_ENABLE_UBSAN=ON -DLABSOUND_BUILD_TOOLS=OFF
+
+    - name: Build
+      run: cmake --build build -j 2
+
+    - name: Test
+      env:
+        ASAN_OPTIONS: abort_on_error=1
+        UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      run: ctest --test-dir build --output-on-failure

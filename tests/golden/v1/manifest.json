@@ -1,0 +1,40 @@
+{
+  "corpus_version": 1,
+  "labsound_commit": "ab05c6a6a4d039b2df6f530638e49d7c90dc9e06",
+  "sample_rate": 48000,
+  "tolerance_policy": {
+    "audio_max_abs_error": 0.0002,
+    "audio_rms_error": 0.0001,
+    "spectral_cosine_min": 0.9995,
+    "amplitude_abs_tolerance": 0.0005,
+    "amplitude_rel_tolerance": 0.001,
+    "dominant_hz_abs_tolerance": 2,
+    "centroid_abs_tolerance": 1,
+    "centroid_rel_tolerance": 0.005,
+    "spectral_flatness_abs_tolerance": 0.002,
+    "band_energy_abs_tolerance": 0.002
+  },
+  "scenarios": [
+    {"id": "node_audiodestination", "description": "AudioDestination constant source 0.25 stereo", "wav": "node_audiodestination.wav", "frames": 512, "channels": 2, "sample_rate": 48000},
+    {"id": "node_gain", "description": "Gain oscillator*0.35", "wav": "node_gain.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_biquadfilter", "description": "Biquad lowpass 800 Hz Q=2 oscillator", "wav": "node_biquadfilter.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_delay", "description": "Delay 5 ms oscillator", "wav": "node_delay.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_dynamicscompressor", "description": "DynamicsCompressor oscillator explicit settings", "wav": "node_dynamicscompressor.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_oscillator", "description": "Oscillator sine 440 Hz amplitude 0.5", "wav": "node_oscillator.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_noise", "description": "Noise white deterministic PRNG", "wav": "node_noise.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_sampledaudio", "description": "SampledAudio sine buffer playback", "wav": "node_sampledaudio.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_stereopanner", "description": "StereoPanner pan=0.3 oscillator", "wav": "node_stereopanner.wav", "frames": 512, "channels": 2, "sample_rate": 48000},
+    {"id": "node_panner", "description": "Panner EqualPower inverse distance position(0.75,0.25,-1)", "wav": "node_panner.wav", "frames": 512, "channels": 2, "sample_rate": 48000},
+    {"id": "node_convolver", "description": "Convolver dry impulse after 8192-frame latency", "wav": "node_convolver.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_adsr", "description": "ADSR short envelope oscillator", "wav": "node_adsr.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_polyblep", "description": "PolyBLEP square 440 Hz", "wav": "node_polyblep.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_supersaw", "description": "SuperSaw 4 saws 220 Hz detune 20", "wav": "node_supersaw.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_sfxr", "description": "SFXR deterministic default beep", "wav": "node_sfxr.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_pwm", "description": "PWM carrier 2000 Hz modulator 200 Hz", "wav": "node_pwm.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "node_peakcomp", "description": "PeakComp oscillator explicit settings", "wav": "node_peakcomp.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "graph_sine_gain_panner", "description": "Oscillator -> Gain -> StereoPanner -> stereo destination", "wav": "graph_sine_gain_panner.wav", "frames": 512, "channels": 2, "sample_rate": 48000},
+    {"id": "graph_noise_filter_delay", "description": "Noise -> BandPass Biquad -> Delay -> mono destination", "wav": "graph_noise_filter_delay.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "graph_pwm_mod", "description": "Oscillator carrier/modulator -> PWM -> Gain -> mono destination", "wav": "graph_pwm_mod.wav", "frames": 512, "channels": 1, "sample_rate": 48000},
+    {"id": "graph_sfxr_peakcomp", "description": "SFXR default beep -> PeakComp -> mono destination", "wav": "graph_sfxr_peakcomp.wav", "frames": 512, "channels": 1, "sample_rate": 48000}
+  ]
+}

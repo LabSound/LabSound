@@ -13,8 +13,12 @@ test explicitly supplies them.
 | `support/FixtureTemp.h` | RAII temporary directory helper for generated test assets |
 | `support/AudioQuality.{h,cpp}` | FFT tone accuracy, frequency response, THD/alias/SNR, spectral comparison, click detection, tolerance reports |
 | `support/ReferenceOracle.{h,cpp}` | Loader/converter for checked-in independent CSV reference exports used by spec/cross-implementation oracle tests |
+| `support/GoldenCorpus.{h,cpp}` | Versioned golden-corpus manifest/metrics JSON loaders/writers, deterministic waveform/spectral metrics, and audio/metric tolerance comparisons |
+| `golden/v1/` | Checked-in versioned golden corpus: `manifest.json`, `metrics.json`, and short per-scenario WAV captures |
+| `sanitizers/README.md` | Sanitizer triage/waiver policy and current findings log |
 | `reference_data/` | Independent NumPy/analytic reference exports (W3C/analytic formulas) loaded by tests; regenerate with `tools/generate_reference_exports.py` |
 | `tools/generate_reference_exports.py` | Offline generator for `reference_data/` (Python 3 + NumPy dev-time only; no test runtime dependency) |
+| `tools/refresh_golden_corpus.sh` | Convenience script to refresh `golden/v1` and stamp the current git commit into the manifest |
 | `audio_quality_test.cpp` | Self-test for the quality helpers and deterministic thresholds |
 | `audio_diff.{h,cpp}` + `audio_diff_bus.h` | Time-domain/SNR/spectral audio comparison helpers (compiled into `labsound_test_support`) |
 | `LabSoundTest.cmake` | `labsound_add_test(...)` CTest registration helper with labels |
@@ -300,21 +304,78 @@ required):
   locked unless a lock callback is installed; install one or quiet logging
   (`log_set_quiet(1)`) in multithreaded tests/apps.
 
-### ThreadSanitizer build hook
+### Sanitizer build configurations and waiver policy
 
-An opt-in CMake hook instruments the library and tests with ThreadSanitizer:
+Four opt-in CMake hooks instrument the library and tests (GCC/Clang
+toolchains; default build unchanged/all OFF):
+
+- `LABSOUND_ENABLE_ASAN` — AddressSanitizer
+- `LABSOUND_ENABLE_UBSAN` — UndefinedBehaviorSanitizer (`-fno-sanitize-recover=all`)
+- `LABSOUND_ENABLE_LSAN` — standalone LeakSanitizer (requires compiler
+  support for `-fsanitize=leak`; not available on Apple Clang)
+- `LABSOUND_ENABLE_TSAN` — ThreadSanitizer
 
 ```sh
-cmake -S . -B build-tsan -G Ninja \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+# ASan + UBSan
+cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DLABSOUND_ENABLE_ASAN=ON -DLABSOUND_ENABLE_UBSAN=ON
+cmake --build build-asan -j
+ASAN_OPTIONS=abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+    ctest --test-dir build-asan --output-on-failure
+
+# LeakSanitizer (Linux/GCC or Clang)
+cmake -S . -B build-lsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DLABSOUND_ENABLE_LSAN=ON
+cmake --build build-lsan -j
+LSAN_OPTIONS=report_objects=1:exitcode=23 \
+    ctest --test-dir build-lsan --output-on-failure
+
+# ThreadSanitizer
+cmake -S . -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DLABSOUND_ENABLE_TSAN=ON
-cmake --build build-tsan --target concurrency_smoke_test
-ctest --test-dir build-tsan -R concurrency_smoke_test --output-on-failure
+cmake --build build-tsan -j
+TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 \
+    ctest --test-dir build-tsan --output-on-failure
 ```
 
-The default build remains unchanged (`LABSOUND_ENABLE_TSAN=OFF`). On Apple
-platforms, keep FFT-using contexts serialized as noted above when interpreting
-TSan results.
+`.github/workflows/sanitizers.yml` runs ASan+UBSan on Ubuntu and macOS,
+standalone LSan on Ubuntu, and TSan on Ubuntu with the full CTest suite. On
+Apple platforms, keep FFT-using contexts serialized as noted above when
+interpreting TSan results. Fetched libnyquist builds receive an idempotent
+CMake patch (`cmake/patch_libnyquist.cmake`) for the upstream
+`ScanForChunk` WAV bounds over-read; no sanitizer suppression/waiver is
+currently active.
+
+Triage and waiver policy (full details and current findings log in
+`tests/sanitizers/README.md`): fix LabSound-owned findings, prefer a minimal
+documented idempotent patch for third-party findings, and treat platform
+limitations with platform equivalents (for example Linux LSan + macOS
+`leaks` instead of Apple `-fsanitize=leak`). Waivers must be minimal,
+auditable, owned, linked to an issue, scoped to the tool/configuration, and
+reviewed on dependency upgrades; blanket disabling or global suppressions
+are not allowed.
+
+## Soak lifecycle coverage
+
+`soak_lifecycle_test` (labels `rigor;soak;lifecycle`) provides long-run
+coverage with configurable iteration counts via environment variables
+(`LABSOUND_SOAK_CYCLES` default 16, `LABSOUND_SOAK_CLIP_CYCLES` default 8,
+`LABSOUND_SOAK_HRTF_CYCLES` default 3, `LABSOUND_SOAK_RENDER_BLOCKS` default
+64):
+
+- repeated fresh-context graph create → render → live parameter changes →
+  processor reset → scheduled-source stop/silence tail drain → destroy cycles,
+  checked deterministic against the first cycle;
+- repeated audio clip load/unload cycles alternating assets plus same-node
+  `setBus` clip reloads;
+- repeated HRTF load/render/destroy cycles across 44.1/48 kHz plus a
+  same-context failed→valid HRTF reload;
+- sustained multi-block rendering with live oscillator/filter/gain/panner
+  changes;
+- RSS growth guards after warm-up (64 MB graph/clip budget, 128 MB HRTF
+  budget, skipped in sanitizer builds because sanitizer quarantine/metadata
+  changes RSS behavior) and open-file-descriptor growth guards (fail if FDs
+  grow by more than 4 after warm-up).
 
 ## Regression coverage (historically fixed defects)
 
@@ -469,6 +530,50 @@ equal-power/inverse-distance gains, and direct NumPy convolution.
   (for example Panner panning-mode enum labels). These are validated by their
   analytic/baseline oracles and characterization tests rather than treated as
   W3C conformance references.
+
+## Golden regression corpus and upgrade gate
+
+`golden_corpus_gate_test` (labels `rigor;golden;corpus;gate`) is the CI
+regression gate for the versioned corpus under `tests/golden/v1/`:
+
+- **Corpus versioning and pin:** `manifest.json` records `corpus_version: 1`,
+  the pinned upstream Labsound git commit used to generate the corpus
+  (`labsound_commit`), the fixed scenario topology (`48000 Hz`, render quantum
+  `64`, 512-frame captured window), and the complete `tolerance_policy`.
+  `metrics.json` stores per-scenario JSON metrics (`peak`, `rms`, `mean_abs`,
+  `dominant_hz`, `dominant_amplitude`, `spectral_centroid_hz`,
+  `spectral_flatness`, and 8-band normalized `band_energy`); each scenario also
+  has a short 32-bit float WAV (512 frames; stereo scenarios are 2-channel).
+- **Scenarios:** all 17 stable v1 node types (`AudioDestination`, `Gain`,
+  `BiquadFilter`, `Delay`, `DynamicsCompressor`, `Oscillator`, `Noise`,
+  `SampledAudio`, `StereoPanner`, `Panner`, `Convolver` after its 8192-frame
+  partition warm-up, `ADSR`, `PolyBLEP`, `SuperSaw`, `SFXR`, `PWM`, `PeakComp`)
+  plus representative graphs: sine→Gain→StereoPanner, Noise→BandPass
+  Biquad→Delay, Oscillator carrier/modulator→PWM→Gain, and
+  SFXR→PeakComp.
+- **Tolerance policy (documented in `manifest.json`):**
+  - waveform: `maxAbsError <= 2e-4`, `rmsError <= 1e-4`, mono-mix spectral
+    cosine similarity `>= 0.9995`;
+  - JSON metrics: peak/RMS/mean-abs/dominant-amplitude
+    `abs <= 5e-4 + 1e-3 * |golden|`; dominant frequency `<= 2 Hz`; spectral
+    centroid `<= 1 Hz + 0.5%`; spectral flatness `<= 2e-3`; each band energy
+    `<= 2e-3`.
+  The gate checks manifest metadata/scenario set, loads each golden WAV and
+  compares waveform + spectral cosine, compares computed metrics to
+  `metrics.json`, and runs negative self-checks that must reject intentional
+  DSP mutations (1% gain change, dominant-frequency/metric drift) and
+  accidental defects (single-sample click, one-frame rotation, channel-count
+  mismatch). Any detected DSP change fails the gate; inspect and deliberately
+  refresh only when the change is intended.
+- **Refresh workflow:** build the gate target, then run
+  `tests/tools/refresh_golden_corpus.sh [path-to-golden_corpus_gate_test]` (or
+  `LABSOUND_GOLDEN_REFRESH=1 LABSOUND_GOLDEN_COMMIT=$(git rev-parse HEAD)
+  <build>/bin/golden_corpus_gate_test`). The refresh rewrites `manifest.json`,
+  `metrics.json`, and all scenario WAVs and pins the current commit. Review the
+  golden diff, update the pin intentionally, and run
+  `ctest --test-dir <build> -R golden_corpus_gate_test --output-on-failure`
+  before committing. Changing the tolerance policy or corpus version is a
+  deliberate baseline change and must be called out in the manifest/commit.
 
 ## Node-specific wiring notes
 

@@ -22,7 +22,7 @@ namespace lab
 {
 
 // clang-format off
-enum PanningModel
+enum PanningModel : int
 {
     PANNING_NONE = 0,
     EQUALPOWER   = 1,

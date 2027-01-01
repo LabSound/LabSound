@@ -23,6 +23,13 @@ function(labsound_find_libnyquist)
                     GIT_REPOSITORY https://github.com/LabSound/libnyquist.git
                     GIT_TAG        master)
             FetchContent_MakeAvailable(libnyquist)
+            execute_process(
+                COMMAND "${CMAKE_COMMAND}" "-DROOT=${libnyquist_SOURCE_DIR}"
+                        -P "${LABSOUND_ROOT}/cmake/patch_libnyquist.cmake"
+                RESULT_VARIABLE _labsound_patch_result)
+            if(NOT _labsound_patch_result EQUAL 0)
+                message(FATAL_ERROR "Failed to patch fetched libnyquist sources")
+            endif()
             set(libnyquist_SOURCE_DIR "${libnyquist_SOURCE_DIR}" PARENT_SCOPE)
         endif()
     endif()

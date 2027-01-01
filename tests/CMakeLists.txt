@@ -6,6 +6,7 @@ add_library(labsound_test_support STATIC
     support/NodeTestFixture.cpp
     support/AudioQuality.cpp
     support/ReferenceOracle.cpp
+    support/GoldenCorpus.cpp
     audio_diff.cpp)
 target_include_directories(labsound_test_support PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -115,6 +116,31 @@ labsound_add_test(
     SOURCES spec_cross_impl_oracle_test.cpp
     LABELS oracle rigor spec crossimpl
     DEFINES "LABSOUND_REFERENCE_DATA_DIR=\"${LABSOUND_ROOT}/tests/reference_data\"")
+
+execute_process(
+    COMMAND git -C "${LABSOUND_ROOT}" rev-parse HEAD
+    OUTPUT_VARIABLE LABSOUND_GOLDEN_PINNED_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET)
+if(NOT LABSOUND_GOLDEN_PINNED_COMMIT)
+    set(LABSOUND_GOLDEN_PINNED_COMMIT "0000000000000000000000000000000000000000")
+endif()
+
+labsound_add_test(
+    NAME golden_corpus_gate_test
+    SOURCES golden_corpus_gate_test.cpp
+    LABELS rigor golden corpus gate
+    DEFINES
+        "LABSOUND_GOLDEN_DIR=\"${LABSOUND_ROOT}/tests/golden/v1\""
+        "LABSOUND_GOLDEN_PINNED_COMMIT=\"${LABSOUND_GOLDEN_PINNED_COMMIT}\"")
+
+labsound_add_test(
+    NAME soak_lifecycle_test
+    SOURCES soak_lifecycle_test.cpp
+    LABELS rigor soak lifecycle
+    DEFINES
+        "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\""
+        "LABSOUND_TEST_SAMPLE_DIR=\"${LABSOUND_ROOT}/assets/samples\"")
 
 labsound_add_test(
     NAME hrtf_loader_regression_test
@@ -303,15 +329,17 @@ set_target_properties(audio_texture_test PROPERTIES
 add_test(NAME audio_texture_test COMMAND audio_texture_test)
 set_tests_properties(audio_texture_test PROPERTIES LABELS "labsound;unit;texture")
 
-add_test(NAME audio_texture_cli_parity_test
-    COMMAND "${CMAKE_COMMAND}"
-        "-DCLI=$<TARGET_FILE:audiotexture>"
-        "-DUTIL=$<TARGET_FILE:audio_texture_test>"
-        "-DINPUT=${LABSOUND_ROOT}/assets/samples/sin440-22050.wav"
-        "-DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/audio_texture_cli_parity"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/audio_texture_cli_parity.cmake")
-set_tests_properties(audio_texture_cli_parity_test PROPERTIES
-    LABELS "labsound;unit;texture;parity")
+if(TARGET audiotexture)
+    add_test(NAME audio_texture_cli_parity_test
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCLI=$<TARGET_FILE:audiotexture>"
+            "-DUTIL=$<TARGET_FILE:audio_texture_test>"
+            "-DINPUT=${LABSOUND_ROOT}/assets/samples/sin440-22050.wav"
+            "-DOUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/audio_texture_cli_parity"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/audio_texture_cli_parity.cmake")
+    set_tests_properties(audio_texture_cli_parity_test PROPERTIES
+        LABELS "labsound;unit;texture;parity")
+endif()
 
 add_executable(pwm_node_test pwm_node_test.cpp)
 target_include_directories(pwm_node_test PRIVATE
