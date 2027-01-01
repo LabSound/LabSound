@@ -12,6 +12,9 @@ test explicitly supplies them.
 | `support/NodeTestFixture.{h,cpp}` | Shared offline node fixture: context/destination, graph hooks, render/capture, metrics/assertions, audio diff, WAV helpers |
 | `support/FixtureTemp.h` | RAII temporary directory helper for generated test assets |
 | `support/AudioQuality.{h,cpp}` | FFT tone accuracy, frequency response, THD/alias/SNR, spectral comparison, click detection, tolerance reports |
+| `support/ReferenceOracle.{h,cpp}` | Loader/converter for checked-in independent CSV reference exports used by spec/cross-implementation oracle tests |
+| `reference_data/` | Independent NumPy/analytic reference exports (W3C/analytic formulas) loaded by tests; regenerate with `tools/generate_reference_exports.py` |
+| `tools/generate_reference_exports.py` | Offline generator for `reference_data/` (Python 3 + NumPy dev-time only; no test runtime dependency) |
 | `audio_quality_test.cpp` | Self-test for the quality helpers and deterministic thresholds |
 | `audio_diff.{h,cpp}` + `audio_diff_bus.h` | Time-domain/SNR/spectral audio comparison helpers (compiled into `labsound_test_support`) |
 | `LabSoundTest.cmake` | `labsound_add_test(...)` CTest registration helper with labels |
@@ -154,6 +157,17 @@ Integration with existing helpers (no asset dependency unless you pass one):
 - `captureAsBus()` returns a `std::unique_ptr<AudioBus>` copy of the capture.
 - `diffAgainst(const AudioBus& | const AudioBufferDesc&, sampleTolerance,
   fftSize)` returns `AudioDiffMetrics` using `DiffAudioBuffers`/`DiffAudioBuses`.
+- Reference comparisons (reusable for spec/cross-implementation oracles):
+  `ReferenceComparison compareCapturedToReference(const AudioBus&, tolerance,
+  capturedOffset = 0)`, overload for loaded `ReferenceExport`, and convenience
+  assertions `expectCapturedMatchesReference(...)` /
+  `expectCapturedMatchesSamples(expected, tolerance, label, channel = 0,
+  capturedOffset = 0)`. `ReferenceComparison` reports `formatMatch`,
+  `comparedFrames/Channels`, `maxAbsError`, `rmsError`, `tolerance`, `passed`,
+  and an error diagnostic; `capturedOffset` skips a known node latency (for
+  example Convolver's 8192-frame partition latency). Load exports with
+  `LoadReferenceExport(path, export, error)` from
+  `support/ReferenceOracle.h`.
 - `writeCapturedWav(path, mixToMono = false)` writes a float32 WAV via
   libnyquist; `loadAudioAsset(path, mixToMono = false, targetSampleRate = 0)`
   wraps `MakeBusFromFile` (and returns null cleanly on missing/corrupt assets).
@@ -351,6 +365,110 @@ These tests pin previously fixed upstream/workaround defects:
   path leaves a reused/fresh destination bus with the correct rate (previously
   only the in-place pull path stamped it). Locks the earlier in-place bus
   pointer-ordering fix as well.
+
+## Parameter sweep rigor matrix
+
+`parameter_sweep_rigor_test` (labels `rigor;parameter;sweep;nodes`) exercises
+the 17 stable v1 node types across sample rates (`44.1/48/96 kHz`), render
+quantum sizes (`128/64/32/17`, including partial quanta), mono/stereo layouts
+(mono→mono, stereo→stereo, and stereo→mono), AudioParam descriptor
+minimum/maximum plus finite out-of-range values, numeric/enum setting edge
+values, NaN/Inf parameter and audio-input injection, reset mid-render, and
+scheduled-source stop boundaries (quantum boundary and mid-quantum) plus
+non-finite start times. All finite cases assert exact frame/channel counts,
+finite/bounded/deterministic output; known node-specific risks/deviations are
+recorded and asserted as documented:
+
+- **Parameter NaN/Inf vs finite out-of-range:** `AudioParam::setValue` rejects
+  NaN/±Inf and leaves the prior finite value and output unchanged for all
+  parameterized stable nodes. Finite out-of-range values are accepted (no
+  descriptor clamping at the API boundary); all tested values remain
+  finite/bounded, with engine-specific internal clamps (e.g. SFXR output ≤1).
+  `AudioSetting::setFloat` has no non-finite check, so non-finite numeric
+  settings remain an open API risk; the sweep tests finite setting edges only.
+- **SFXR zero-length envelopes:** descriptor minimum `sustain=0` or `decay=0`
+  triggers the documented baseline division-by-zero NaN transition frames
+  (1 NaN frame for `sustain=0`, 2 for `decay=0`); finite samples stay clamped
+  ≤1. Other SFXR parameter extremes are finite. SFXR random presets use libc
+  `rand()` and are checked for finite/bounded/clamped invariants only; default
+  waveform/parameters are deterministic.
+- **Audio-signal NaN/Inf injection:** injecting NaN/+Inf/−Inf samples into a
+  mono input bus never crashes and produces a deterministic output pattern,
+  but propagation is node-specific:
+  - injected-frame propagation only (finite everywhere else):
+    `AudioDestination`, `Gain`, `Delay` (non-finite shifted by its delay time;
+    fractional interpolation can spread a bad sample to one adjacent frame),
+    `StereoPanner`, `Panner`, `ADSR`, `PeakComp`;
+  - sticky state poisoning: `BiquadFilter` turns all output non-finite from the
+    first injected frame onward; `DynamicsCompressor` does so after its fixed
+    288-frame pre-delay; `Convolver` does so from its 8192-frame partition
+    latency onward (block convolution smears the bad input across the block);
+  - `PWM` sanitizes/clamps non-finite modulation inputs to finite bounded
+    output.
+  These are recorded as node-specific risks rather than sanitized globally.
+- **Other node-specific risks/edges:** `PeakComp` threshold descriptor range is
+  inverted (`min=0`, `max=-1e6`; the sweep sorts numeric bounds for its
+  min/max/out-of-range cases); `Panner` panning-mode enum names are mislabeled
+  (`Linear/Inverse/Exponential` in the descriptor for panning models) and enum
+  index 0 maps to unsupported `PANNING_NONE` and throws from the setting
+  callback (valid `1` EqualPower and `2` HRTF-unavailable fallback are safe);
+  `Delay.delayTime` clamps finite out-of-range values to `[0, maxDelay]`;
+  `SuperSaw.sawCount=0` is finite silence; `Oscillator` types `None`/`Custom`
+  produce finite silence; ADSR zero numeric settings remain finite. Invalid
+  setting indices are rejected by `AudioSetting`.
+
+## Spec-derived and cross-implementation reference oracles
+
+`spec_cross_impl_oracle_test` (labels `oracle;rigor;spec;crossimpl`) uses the
+reusable fixture comparison helpers and independently generated NumPy/analytic
+exports under `tests/reference_data/` (generated by
+`tests/tools/generate_reference_exports.py`; the test suite has no Python/NumPy
+runtime dependency). Exported references include oscillator ideal waveforms,
+Gain sine scaling, Biquad lowpass/peaking impulse responses, StereoPanner
+mono/stereo equal-power gains, fractional Delay impulse taps, Panner
+equal-power/inverse-distance gains, and direct NumPy convolution.
+
+**Spec-backed versus LabSound-specific behaviors:**
+
+- **W3C Web Audio / analytic spec-backed:**
+  - `GainNode`: linear `y = g*x` law and constant/automated gain scaling (the
+    de-zippering smoothing constant and block smoothing details are
+    LabSound-specific).
+  - `OscillatorNode`: `SINE` matches `sin(2*pi*f*n/sr)` ideal formula;
+    `SQUARE`/`SAWTOOTH`/`TRIANGLE` match the ideal analytic time-domain
+    waveform laws exported in `reference_data/`. LabSound emits naive
+    non-band-limited waveforms rather than W3C PeriodicWave band-limited
+    basic waveforms (documented deviation). `FAST_SINE` (Taylor
+    approximation), `FALLING_SAWTOOTH`, and the unsupported `CUSTOM` type are
+    LabSound-specific extensions/quirks.
+  - `BiquadFilterNode`: low/high/band-pass, shelves, peaking, notch, all-pass
+    coefficient formulas follow the W3C/WebKit biquad table; `FILTER_NONE`
+    bypass is a LabSound extension, and per-block de-zippered coefficient
+    updates are implementation-specific.
+  - `StereoPannerNode`: mono and stereo equal-power pan formulas and `[-1,1]`
+    clamping match the W3C spec.
+  - `PannerNode`: EqualPower azimuth pan law and linear/inverse/exponential
+    distance models (reference-distance clamp and max-distance clamp) and cone
+    angle gain follow W3C/OpenAL formulas. HRTF loader/DSP availability and
+    panning-mode diagnostic quirks are LabSound-specific.
+  - `DelayNode`: sample delay line with fractional linear interpolation and
+    delay-time clamping to `[0, maxDelayTime]`; the first-sample delay snap,
+    de-zippering approach, and setting-vs-AudioParam API are LabSound-specific.
+  - `AudioDestinationNode` / `AudioBus`: W3C speaker channel mix rules
+    (mono→stereo duplication, stereo→mono `0.5*(L+R)`, multi-channel mixdown);
+    offline frame accounting/sampling-info advancement is LabSound-specific.
+  - `ConvolverNode`: linear convolution result matches direct NumPy
+    convolution; the fixed 8192-frame partition latency and normalization
+    calibration (`GainCalibration -58 dB`, 44100 scaling, `MinPower`) are
+    LabSound/WebKit-specific baseline details.
+- **LabSound-specific or ad hoc baseline (not W3C spec-backed):** `ADSRNode`
+  (piecewise-linear analytic envelope reference), `SfxrNode`, `PeakCompNode`,
+  `DynamicsCompressorNode`, `NoiseNode` (PRNG spectra), `PolyBLEPNode`,
+  `SupersawNode`, `PWMNode`, `SampledAudioNode` scheduling/grain/resampler
+  semantics, HRTF loader/HRTF panning path, and registry/descriptor quirks
+  (for example Panner panning-mode enum labels). These are validated by their
+  analytic/baseline oracles and characterization tests rather than treated as
+  W3C conformance references.
 
 ## Node-specific wiring notes
 

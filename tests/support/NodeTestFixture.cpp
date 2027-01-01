@@ -551,6 +551,150 @@ AudioDiffMetrics NodeTestFixture::diffAgainst(const AudioBus & reference,
     return diffAgainst(ref, sampleTolerance, fftSize);
 }
 
+ReferenceComparison NodeTestFixture::compareCapturedToReference(const AudioBus & reference,
+                                                                 double tolerance,
+                                                                 int capturedOffset) const
+{
+    ReferenceComparison result;
+    result.tolerance = tolerance;
+    if (reference.numberOfChannels() <= 0 || reference.length() <= 0)
+    {
+        result.error = "reference bus is empty";
+        return result;
+    }
+    if (_captured.frames <= 0 || _captured.channelCount() <= 0)
+    {
+        result.error = "captured audio is empty";
+        return result;
+    }
+    if (_captured.channelCount() != reference.numberOfChannels())
+    {
+        result.error = "channel mismatch: captured=" +
+                       std::to_string(_captured.channelCount()) +
+                       " reference=" + std::to_string(reference.numberOfChannels());
+        return result;
+    }
+    if (capturedOffset < 0 || capturedOffset + reference.length() > _captured.frames)
+    {
+        result.error = "captured frame range [" + std::to_string(capturedOffset) + ", " +
+                       std::to_string(capturedOffset + reference.length()) +
+                       ") exceeds captured frames=" + std::to_string(_captured.frames);
+        return result;
+    }
+
+    result.formatMatch = true;
+    result.comparedFrames = reference.length();
+    result.comparedChannels = reference.numberOfChannels();
+    double sumSquares = 0.0;
+    for (int c = 0; c < reference.numberOfChannels(); ++c)
+    {
+        const float * captured = _captured.channelData(c);
+        const float * expected = reference.channel(c)->data();
+        if (!captured || !expected)
+        {
+            result.formatMatch = false;
+            result.error = "null channel data during reference comparison";
+            return result;
+        }
+        for (int i = 0; i < reference.length(); ++i)
+        {
+            const double diff = double(captured[capturedOffset + i]) - double(expected[i]);
+            const double magnitude = std::fabs(diff);
+            result.maxAbsError = std::max(result.maxAbsError, magnitude);
+            sumSquares += magnitude * magnitude;
+        }
+    }
+    const double count = double(result.comparedFrames) * double(result.comparedChannels);
+    result.rmsError = count > 0.0 ? std::sqrt(sumSquares / count) : 0.0;
+    result.passed = std::isfinite(result.maxAbsError) &&
+                    result.maxAbsError <= tolerance;
+    if (!result.passed)
+    {
+        result.error = "maxAbsError=" + std::to_string(result.maxAbsError) +
+                       " rmsError=" + std::to_string(result.rmsError) +
+                       " tolerance=" + std::to_string(tolerance);
+    }
+    return result;
+}
+
+ReferenceComparison NodeTestFixture::compareCapturedToReference(const ReferenceExport & reference,
+                                                                 double tolerance,
+                                                                 int capturedOffset) const
+{
+    std::string error;
+    std::unique_ptr<AudioBus> bus = CreateReferenceAudioBus(reference, error);
+    if (!bus)
+    {
+        ReferenceComparison result;
+        result.tolerance = tolerance;
+        result.error = error.empty() ? "could not create reference bus" : error;
+        return result;
+    }
+    return compareCapturedToReference(*bus, tolerance, capturedOffset);
+}
+
+bool NodeTestFixture::expectCapturedMatchesReference(const AudioBus & reference,
+                                                     double tolerance,
+                                                     const std::string & label,
+                                                     int capturedOffset)
+{
+    const ReferenceComparison comparison =
+        compareCapturedToReference(reference, tolerance, capturedOffset);
+    const std::string prefix = label.empty() ? std::string("reference match") : label;
+    return expect(comparison.passed,
+                  prefix + (comparison.passed ? "" : ": " + comparison.error));
+}
+
+bool NodeTestFixture::expectCapturedMatchesReference(const ReferenceExport & reference,
+                                                     double tolerance,
+                                                     const std::string & label,
+                                                     int capturedOffset)
+{
+    const ReferenceComparison comparison =
+        compareCapturedToReference(reference, tolerance, capturedOffset);
+    const std::string prefix = label.empty() ? std::string("reference match") : label;
+    return expect(comparison.passed,
+                  prefix + (comparison.passed ? "" : ": " + comparison.error));
+}
+
+bool NodeTestFixture::expectCapturedMatchesSamples(const std::vector<float> & expected,
+                                                   double tolerance,
+                                                   const std::string & label,
+                                                   int channel,
+                                                   int capturedOffset)
+{
+    const std::string prefix = label.empty() ? std::string("sample reference match") : label;
+    if (channel < 0 || channel >= _captured.channelCount())
+    {
+        return expect(false, prefix + ": invalid captured channel " +
+                                 std::to_string(channel));
+    }
+    const float * data = _captured.channelData(channel);
+    if (capturedOffset < 0 || !data ||
+        capturedOffset + static_cast<int>(expected.size()) > _captured.frames)
+    {
+        return expect(false, prefix + ": captured frame range exceeds captured audio");
+    }
+    double maxAbsError = 0.0;
+    double sumSquares = 0.0;
+    for (size_t i = 0; i < expected.size(); ++i)
+    {
+        const double diff = double(data[capturedOffset + static_cast<int>(i)]) -
+                            double(expected[i]);
+        const double magnitude = std::fabs(diff);
+        maxAbsError = std::max(maxAbsError, magnitude);
+        sumSquares += magnitude * magnitude;
+    }
+    const double rmsError =
+        expected.empty() ? 0.0 : std::sqrt(sumSquares / double(expected.size()));
+    const bool passed = std::isfinite(maxAbsError) && maxAbsError <= tolerance;
+    return expect(passed,
+                  prefix + (passed ? "" : ": maxAbsError=" +
+                                           std::to_string(maxAbsError) +
+                                           " rmsError=" + std::to_string(rmsError) +
+                                           " tolerance=" + std::to_string(tolerance)));
+}
+
 bool NodeTestFixture::writeCapturedWav(const std::string & path, bool mixToMono) const
 {
     if (path.empty() || _captured.empty() || _captured.channelCount() <= 0)

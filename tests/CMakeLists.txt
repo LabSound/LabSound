@@ -5,6 +5,7 @@ find_package(Threads REQUIRED)
 add_library(labsound_test_support STATIC
     support/NodeTestFixture.cpp
     support/AudioQuality.cpp
+    support/ReferenceOracle.cpp
     audio_diff.cpp)
 target_include_directories(labsound_test_support PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -103,6 +104,17 @@ labsound_add_test(
     NAME nodeoutput_scratch_regression_test
     SOURCES nodeoutput_scratch_regression_test.cpp
     LABELS rigor regression nodeoutput)
+
+labsound_add_test(
+    NAME parameter_sweep_rigor_test
+    SOURCES parameter_sweep_rigor_test.cpp
+    LABELS rigor parameter sweep nodes)
+
+labsound_add_test(
+    NAME spec_cross_impl_oracle_test
+    SOURCES spec_cross_impl_oracle_test.cpp
+    LABELS oracle rigor spec crossimpl
+    DEFINES "LABSOUND_REFERENCE_DATA_DIR=\"${LABSOUND_ROOT}/tests/reference_data\"")
 
 labsound_add_test(
     NAME hrtf_loader_regression_test

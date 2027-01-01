@@ -37,6 +37,7 @@
 #include "LabSound/core/AudioSetting.h"
 
 #include "audio_diff.h"
+#include "ReferenceOracle.h"
 
 #include <cstdint>
 #include <memory>
@@ -99,6 +100,20 @@ struct AudioMetrics
     bool allFinite = true;
     bool hasNaN = false;
     bool hasInf = false;
+};
+
+// Result of comparing captured audio against an independent reference buffer
+// (audio-level tolerance, planarity, and optional latency/offset skip).
+struct ReferenceComparison
+{
+    bool formatMatch = false;
+    int comparedFrames = 0;
+    int comparedChannels = 0;
+    double maxAbsError = 0.0;
+    double rmsError = 0.0;
+    double tolerance = 0.0;
+    bool passed = false;
+    std::string error;
 };
 
 // channel < 0 analyzes all channels; otherwise only the selected channel.
@@ -226,6 +241,30 @@ public:
     AudioDiffMetrics diffAgainst(const AudioBus & reference,
                                  double sampleTolerance = 1e-6,
                                  int fftSize = 2048) const;
+
+    // Reusable spec/cross-implementation reference comparison helpers.
+    // compareCapturedToReference requires matching channel count and enough
+    // captured frames after optional capturedOffset (e.g. Convolver's known
+    // partition latency); it returns max/RMS absolute error metrics.
+    ReferenceComparison compareCapturedToReference(const AudioBus & reference,
+                                                   double tolerance,
+                                                   int capturedOffset = 0) const;
+    ReferenceComparison compareCapturedToReference(const ReferenceExport & reference,
+                                                   double tolerance,
+                                                   int capturedOffset = 0) const;
+    bool expectCapturedMatchesReference(const AudioBus & reference,
+                                        double tolerance,
+                                        const std::string & label,
+                                        int capturedOffset = 0);
+    bool expectCapturedMatchesReference(const ReferenceExport & reference,
+                                        double tolerance,
+                                        const std::string & label,
+                                        int capturedOffset = 0);
+    bool expectCapturedMatchesSamples(const std::vector<float> & expected,
+                                      double tolerance,
+                                      const std::string & label,
+                                      int channel = 0,
+                                      int capturedOffset = 0);
 
     // Writes captured planar audio as a 32-bit float WAV. Optional mixToMono
     // averages channels. Fixture asset loading is opt-in (no sample assets are
