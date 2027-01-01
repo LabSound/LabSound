@@ -15,6 +15,10 @@ namespace lab
 
 class AudioSetting;
 
+// One input and one pass-through bus output (the output follows the input
+// channel count). If the output is not connected downstream, add the node as
+// an automatic pull node to keep monitor dB readings updated.
+//
 // params:
 // settings: windowSize
 //

@@ -141,13 +141,13 @@ AudioBus * AudioNodeInput::bus(ContextRenderLock & r)
 AudioBus * AudioNodeInput::pull(ContextRenderLock & r, AudioBus * inPlaceBus, int bufferSize)
 {
     updateRenderingState(r);
-    m_destinationNode->checkNumberOfChannelsForInput(r, this);
 
     size_t num_connections = numberOfRenderingConnections(r);
 
     // Handle single connection case.
     if (num_connections == 1)
     {
+        m_destinationNode->checkNumberOfChannelsForInput(r, this);
         // If this input is simply passing data through, then immediately delegate the pull request to it.
         auto output = renderingOutput(r, 0);
         if (output)
@@ -160,11 +160,26 @@ AudioBus * AudioNodeInput::pull(ContextRenderLock & r, AudioBus * inPlaceBus, in
 
     if (num_connections == 0)
     {
+        m_destinationNode->checkNumberOfChannelsForInput(r, this);
         // Generate silence if we're not connected to anything, and return the silent bus
         /// @TODO a possible optimization is to flag silence and propagate it to consumers of this input.
         m_internalSummingBus->zero();
         return m_internalSummingBus.get();
     }
+
+    // Multiple connections: process each connected output first so lazy
+    // channel-count updates (for example ChannelMergerNode discovering its
+    // width during process()) are reflected before the summing bus is sized
+    // and filled. Pulling an already-processed output again in this quantum
+    // returns its cached bus.
+    for (int i = 0; i < num_connections; ++i)
+    {
+        auto output = renderingOutput(r, i);
+        if (output)
+            output->pull(r, 0, bufferSize);
+    }
+
+    m_destinationNode->checkNumberOfChannelsForInput(r, this);
 
     // multiple connections
     m_internalSummingBus->zero();
@@ -174,7 +189,7 @@ AudioBus * AudioNodeInput::pull(ContextRenderLock & r, AudioBus * inPlaceBus, in
         auto output = renderingOutput(r, i);
         if (output)
         {
-            // Render audio from this output.
+            // Render audio from this output (cached after the pre-pass above).
             AudioBus * connectionBus = output->pull(r, 0, bufferSize);
 
             // Sum, with unity-gain.

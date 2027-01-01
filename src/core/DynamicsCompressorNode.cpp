@@ -70,11 +70,14 @@ void DynamicsCompressorNode::process(ContextRenderLock &r, int bufferSize)
     m_dynamicsCompressor->setParameterValue(DynamicsCompressor::ParamAttack, attack);
     m_dynamicsCompressor->setParameterValue(DynamicsCompressor::ParamRelease, release);
 
-    int numberOfSourceChannels = input(0)->numberOfChannels(r);
-    int numberOfActiveBusChannels = input(0)->bus(r)->numberOfChannels();
-    if (numberOfActiveBusChannels != numberOfSourceChannels)
+    AudioBus* inputBus = input(0)->bus(r);
+    int numberOfActiveBusChannels = inputBus ? inputBus->numberOfChannels() : 0;
+    if (numberOfActiveBusChannels <= 0)
     {
-        checkNumberOfChannelsForInput(r, input(0).get());
+        AudioBus* outputBus = output(0)->bus(r);
+        if (outputBus)
+            outputBus->zero();
+        return;
     }
 
     int numberOfDestChannels = output(0)->numberOfChannels();
@@ -87,8 +90,14 @@ void DynamicsCompressorNode::process(ContextRenderLock &r, int bufferSize)
 
     AudioBus* outputBus = output(0)->bus(r);
     ASSERT(outputBus && outputBus->numberOfChannels() == numberOfDestChannels);
+    if (!outputBus || outputBus->numberOfChannels() != numberOfActiveBusChannels)
+    {
+        if (outputBus)
+            outputBus->zero();
+        return;
+    }
 
-    m_dynamicsCompressor->process(r, input(0)->bus(r), outputBus, bufferSize, _self->_scheduler._renderOffset, _self->_scheduler._renderLength);
+    m_dynamicsCompressor->process(r, inputBus, outputBus, bufferSize, _self->_scheduler._renderOffset, _self->_scheduler._renderLength);
 
     float reduction = m_dynamicsCompressor->parameterValue(DynamicsCompressor::ParamReduction);
     m_reduction->setValue(reduction);

@@ -150,6 +150,26 @@ labsound_add_test(
         "LABSOUND_TEST_CODEC_DIR=\"${LABSOUND_ROOT}/tests/assets\"")
 
 labsound_add_test(
+    NAME diode_node_regression_test
+    SOURCES diode_node_regression_test.cpp
+    LABELS rigor regression node diode)
+
+labsound_add_test(
+    NAME clip_powermonitor_regression_test
+    SOURCES clip_powermonitor_regression_test.cpp
+    LABELS rigor regression node clip powermonitor)
+
+labsound_add_test(
+    NAME gain_range_regression_test
+    SOURCES gain_range_regression_test.cpp
+    LABELS rigor regression node gain)
+
+labsound_add_test(
+    NAME dynamicscompressor_fanin_regression_test
+    SOURCES dynamicscompressor_fanin_regression_test.cpp
+    LABELS rigor regression node dynamicscompressor)
+
+labsound_add_test(
     NAME resources_performance_test
     SOURCES resources_performance_test.cpp
     LABELS rigor resources performance budget

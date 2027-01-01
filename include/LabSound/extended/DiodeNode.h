@@ -11,6 +11,7 @@ namespace lab
 
 // The diode node, used in conjunction with a gain node, will modulate
 // a source so that it sounds like audio being over-driven through a vacuum tube diode.
+// It has one input and one bus output whose channel count follows the input.
 //
 //  source -+-> diode ----> gain_level
 //          |               |

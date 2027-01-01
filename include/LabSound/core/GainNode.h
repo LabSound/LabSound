@@ -15,6 +15,7 @@ namespace lab
 class AudioContext;
 
 // GainNode is an AudioNode with one input and one output which applies a gain (volume) change to the audio signal.
+// The gain descriptor range is [-10000, 10000]; negative gain is supported for phase inversion.
 // De-zippering (smoothing) is applied when the gain value is changed dynamically.
 //
 // params: gain

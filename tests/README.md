@@ -534,6 +534,45 @@ These tests pin previously fixed upstream/workaround defects:
   `createBusFromRecording(false)` now copies `m_data[i].data()` per channel
   (previously copied `m_data[0]` into every channel) and uses the actual
   recorded channel count; empty captures return null cleanly.
+- **DiodeNode bus output (`diode_node_regression_test`, labels
+  `rigor;regression;node;diode`)** — the registered `Diode` node now exposes one
+  input and one bus output (`initialChannelCount=1`), follows mono/stereo input
+  channel counts, and can drive a downstream processor; the BBC ring-modulator
+  diode curve baseline (`vb=0.2`, `vl=0.4`, distortion scaling, rectifying
+  symmetric monotonic values) and `distortion`/`vb`/`vl` settings are locked by
+  exact curve-value checks. Fix: `DiodeNode::desc()` initial channel count was
+  `0` (inherited `WaveShaperNode` descriptor constructor only adds an input),
+  leaving the node unconnectable downstream.
+- **ClipNode/PowerMonitorNode bus outputs (`clip_powermonitor_regression_test`,
+  labels `rigor;regression;node;clip;powermonitor`)** — both nodes expose one
+  input and one output pin, follow mono/stereo input channel counts, and work
+  downstream (`Clip` hard-clip/TANH shaping and `PowerMonitor` exact
+  pass-through/dB). Fixes: descriptors used `initialChannelCount=0`;
+  `ClipNode`'s processor loop refreshed destination channel count after resize
+  and clamps source channel index; `PowerMonitorNode` resizes its output to the
+  input channel count and clamps power before computing RMS/dB so silent/low
+  input yields finite dB rather than `-inf`; monitor-only automatic-pull mode
+  remains supported.
+- **Gain negative range (`gain_range_regression_test`, labels
+  `rigor;regression;node;gain`)** — `GainNode::desc()` now declares
+  `gain` range `[-10000, 10000]` (default `1.0`) instead of `[0, 10000]`,
+  matching supported negative phase-inversion DSP: `-1` exact sign inversion
+  (constant and sine negation), `-2` scaling, `0` silence, and finite `-10000`
+  boundary behavior are checked against both static and registry descriptors.
+- **DynamicsCompressor mixed-channel fan-in
+  (`dynamicscompressor_fanin_regression_test`, labels
+  `rigor;regression;node;dynamicscompressor`)** — direct two-source stereo
+  fan-in (two stereo merger branches and two stereo Gain branches of one
+  source), stereo+mono fan-in, and three-source mixed fan-in render safely with
+  exact frames, finite/bounded/audible stereo output, aligned compressor output
+  channel count, independent stereo channel processing, and deterministic fresh
+  renders. Fixes: `AudioNodeInput::pull` now pulls connected outputs before
+  sizing the multi-connection summing bus so lazy channel widths (e.g.
+  `ChannelMergerNode`) are reflected; `DynamicsCompressorNode::process` uses the
+  actual active input bus channel count instead of a stale pre-check count; and
+  `DynamicsCompressor::process` sizes its channel arrays to the common
+  source/destination channel count and zeroes any extra destination channels
+  instead of indexing out of bounds.
 - **AudioNodeOutput scratch/render buses (`nodeoutput_scratch_regression_test`,
   labels `rigor;regression;nodeoutput`)** — consecutive offline destination
   renders with a reused destination bus, alternating stack buses, and a

@@ -19,7 +19,7 @@ static AudioSettingDescriptor s_pmSettings[] = {{"windowSize", "WNSZ", SettingTy
 
 AudioNodeDescriptor * PowerMonitorNode::desc()
 {
-    static AudioNodeDescriptor d {nullptr, s_pmSettings, 0};
+    static AudioNodeDescriptor d {nullptr, s_pmSettings, 1};
     return &d;
 }
 
@@ -73,6 +73,12 @@ void PowerMonitorNode::process(ContextRenderLock & r, int bufferSize)
         return;
     }
 
+    const int numberOfChannels = bus->numberOfChannels();
+    if (output0 && output0->numberOfChannels() != numberOfChannels) {
+        output0->setNumberOfChannels(r, numberOfChannels);
+        outputBus = output0->bus(r);
+    }
+
     // calculate the power of this buffer
     {
         int start = static_cast<int>(bufferSize) - static_cast<int>(_windowSize->valueUint32());
@@ -81,7 +87,6 @@ void PowerMonitorNode::process(ContextRenderLock & r, int bufferSize)
             start = 0;
 
         float power = 0;
-        int numberOfChannels = bus->numberOfChannels();
         for (int c = 0; c < numberOfChannels; ++c) {
             const float* data = bus->channel(c)->data();
             for (int i = start; i < end; ++i) {
@@ -89,13 +94,13 @@ void PowerMonitorNode::process(ContextRenderLock & r, int bufferSize)
                 power += p * p;
             }
         }
-        float rms = sqrtf(power / (numberOfChannels * bufferSize));
 
         // Protect against accidental overload due to bad values in input stream
         const float kMinPower = 0.000125f;
-        if (std::isinf(power) || std::isnan(power) || power < kMinPower) {
+        if (!std::isfinite(power) || power < kMinPower) {
             power = kMinPower;
         }
+        const float rms = sqrtf(power / static_cast<float>(numberOfChannels * bufferSize));
 
         // db is 20 * log10(rms/Vref) where Vref is 1.0
         _db = 20.0f * logf(rms) / logf(10.0f);

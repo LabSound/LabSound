@@ -9,7 +9,8 @@
 
 namespace lab
 {
-// ClipNode clips a signal, using either thresholding or tanh
+// ClipNode clips a signal, using either thresholding or tanh. It has one
+// input and one bus output whose channel count follows the input.
 //
 // params: a, b
 // settings: mode

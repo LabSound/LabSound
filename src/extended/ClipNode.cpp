@@ -13,6 +13,7 @@
 #include "LabSound/extended/Registry.h"
 #include "LabSound/extended/VectorMath.h"
 
+#include <algorithm>
 #include <iostream>
 #include <vector>
 
@@ -36,7 +37,7 @@ static AudioSettingDescriptor s_cnSettings[] = {{"mode", "MODE", SettingType::En
 
 AudioNodeDescriptor * ClipNode::desc()
 {
-    static AudioNodeDescriptor d {s_cnParams, s_cnSettings, 0};
+    static AudioNodeDescriptor d {s_cnParams, s_cnSettings, 1};
     return &d;
 }
 
@@ -59,20 +60,26 @@ public:
                          const lab::AudioBus * sourceBus, lab::AudioBus * destinationBus,
                          int framesToProcess) override
     {
-        int srcChannels = (int) sourceBus->numberOfChannels();
-        int dstChannels = (int) destinationBus->numberOfChannels();
-        if (dstChannels != srcChannels)
-        {
-            _owner->output(0)->setNumberOfChannels(r, srcChannels);
-            destinationBus = _owner->output(0)->bus(r); 
-            /// @todo no need to pass in the destination bus since owner is retained.
-            /// @todo perhaps flatten out AudioProcessor as well, as it's not adding anything particularly
-        }
+        if (!sourceBus || !destinationBus)
+            return;
 
+        int srcChannels = (int) sourceBus->numberOfChannels();
         if (!srcChannels)
         {
             destinationBus->zero();
             return;
+        }
+
+        int dstChannels = (int) destinationBus->numberOfChannels();
+        if (dstChannels != srcChannels)
+        {
+            _owner->output(0)->setNumberOfChannels(r, srcChannels);
+            destinationBus = _owner->output(0)->bus(r);
+            if (!destinationBus)
+                return;
+            dstChannels = destinationBus->numberOfChannels();
+            /// @todo no need to pass in the destination bus since owner is retained.
+            /// @todo perhaps flatten out AudioProcessor as well, as it's not adding anything particularly
         }
 
         ClipNode::Mode clipMode = static_cast<ClipNode::Mode>(mode->valueUint32());
@@ -86,7 +93,7 @@ public:
 
             for (int channelIndex = 0; channelIndex < dstChannels; ++channelIndex)
             {
-                int srcIndex = srcChannels < channelIndex ? srcChannels : channelIndex;
+                int srcIndex = std::min(channelIndex, srcChannels - 1);
                 float const * source = sourceBus->channel(srcIndex)->data();
                 float * destination = destinationBus->channel(channelIndex)->mutableData();
                 if (destination)
@@ -105,7 +112,7 @@ public:
 
             for (int channelIndex = 0; channelIndex < dstChannels; ++channelIndex)
             {
-                int srcIndex = srcChannels < channelIndex ? srcChannels : channelIndex;
+                int srcIndex = std::min(channelIndex, srcChannels - 1);
                 float const * source = sourceBus->channel(srcIndex)->data();
                 float * destination = destinationBus->channel(channelIndex)->mutableData();
                 if (destination)

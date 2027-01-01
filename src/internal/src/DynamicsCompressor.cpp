@@ -11,6 +11,8 @@
 
 #include "LabSound/core/Macros.h"
 
+#include <algorithm>
+
 namespace lab
 {
 
@@ -105,30 +107,34 @@ void DynamicsCompressor::setEmphasisParameters(float gain, float anchorFreq, flo
 
 void DynamicsCompressor::process(ContextRenderLock & r, const AudioBus * sourceBus, AudioBus * destinationBus, int bufferSize, int offset, int count)
 {
-    int numberOfDestChannels = destinationBus->numberOfChannels();
-    int numberOfSourceChannels = sourceBus->numberOfChannels();
+    if (!sourceBus || !destinationBus)
+        return;
 
-    if (!numberOfSourceChannels)
+    const int numberOfDestChannels = destinationBus->numberOfChannels();
+    const int numberOfSourceChannels = sourceBus->numberOfChannels();
+    if (!numberOfSourceChannels || !numberOfDestChannels)
     {
         destinationBus->zero();
         return;
     }
 
-    if (numberOfDestChannels != m_numberOfChannels)
+    // Process only channels present on both buses; any extra destination
+    // channels are explicitly silenced rather than indexed past the source or
+    // compressor array bounds.
+    const int numberOfProcessChannels = std::min(numberOfSourceChannels, numberOfDestChannels);
+    if (m_numberOfChannels != static_cast<unsigned>(numberOfProcessChannels))
     {
-        setNumberOfChannels(numberOfSourceChannels);
-        numberOfDestChannels = numberOfSourceChannels;
-        for (int i = 0; i < numberOfDestChannels; ++i)
-        {
-            m_sourceChannels[i] = sourceBus->channel(i)->data();
-            m_destinationChannels[i] = destinationBus->channel(i)->mutableData();
-        }
+        setNumberOfChannels(static_cast<unsigned>(numberOfProcessChannels));
     }
 
-    for (int i = 0; i < numberOfDestChannels; ++i)
+    for (int i = 0; i < numberOfProcessChannels; ++i)
     {
         m_sourceChannels[i] = sourceBus->channel(i)->data();
         m_destinationChannels[i] = destinationBus->channel(i)->mutableData();
+    }
+    for (int i = numberOfProcessChannels; i < numberOfDestChannels; ++i)
+    {
+        destinationBus->channel(i)->zero();
     }
 
     float filterStageGain = parameterValue(ParamFilterStageGain);
@@ -146,7 +152,7 @@ void DynamicsCompressor::process(ContextRenderLock & r, const AudioBus * sourceB
 
     // Apply pre-emphasis filter.
     // Note that the final three stages are computed in-place in the destination buffer.
-    for (int i = 0; i < numberOfDestChannels; ++i)
+    for (int i = 0; i < numberOfProcessChannels; ++i)
     {
         const float * sourceData = m_sourceChannels[i];
         float * destinationData = m_destinationChannels[i];
@@ -182,7 +188,7 @@ void DynamicsCompressor::process(ContextRenderLock & r, const AudioBus * sourceB
     m_compressor.process(r,
                          m_sourceChannels.get(),
                          m_destinationChannels.get(),
-                         numberOfDestChannels,
+                         static_cast<unsigned>(numberOfProcessChannels),
                          bufferSize,
                          dbThreshold,
                          dbKnee,
@@ -201,7 +207,7 @@ void DynamicsCompressor::process(ContextRenderLock & r, const AudioBus * sourceB
     setParameterValue(ParamReduction, m_compressor.meteringGain());
 
     // Apply de-emphasis filter.
-    for (int i = 0; i < numberOfDestChannels; ++i)
+    for (int i = 0; i < numberOfProcessChannels; ++i)
     {
         float * destinationData = m_destinationChannels[i];
         ZeroPole * postFilters = m_postFilterPacks[i]->filters;
