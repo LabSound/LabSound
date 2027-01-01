@@ -63,7 +63,9 @@ ignored; use Visual Studio's platform ASan option when adding Windows CI.
 | --- | --- | --- |
 | `nqr::ScanForChunk` heap-buffer-overflow reading `d[i+1..i+3]` past the end of WAV data (`Common.h:587`), triggered for valid and malformed WAVs | ASan+UBSan on fetched libnyquist | Fixed in `cmake/patch_libnyquist.cmake` (bounds check `i + 3 < count`, applied idempotently when FetchContent builds libnyquist); no active waiver |
 | `PannerNode::setPanningModel(static_cast<PanningModel>(99))` UBSan load-of-invalid-enum report at `PannerNode.cpp:310` | UBSan `halt_on_error=1` (`panner_node_oracle_test`) | Fixed: `PanningModel` now has fixed underlying type (`enum PanningModel : int`) and invalid values still throw `std::invalid_argument`; no waiver |
+| FLAC decode UBSan `shift-base` in bundled `third_party/FLAC/src/bitreader.c:425` (`FLAC__int32` signed left shift in `FLAC__bitreader_read_raw_int32`) | UBSan `halt_on_error=1` / `-fno-sanitize-recover=all` in `audio_io_codecs_test` | **Active scoped waiver (third-party):** `cmake/libnyquist.cmake` adds `-fno-sanitize=undefined` to the fetched `libnyquist` target only when `LABSOUND_ENABLE_UBSAN=ON`; ASan/LSan/TSan remain enabled for libnyquist, LabSound and tests stay fully UBSan-instrumented. Evidence: stack in `FlacDecoder.cpp` -> FLAC bitreader; valid FLAC fixture triggers signed shift overflow in third-party code. Owner: test infra; removal condition: upgrade libnyquist/FLAC to a revision fixing the shift or replace the bundled FLAC source, then remove the target option and re-run UBSan+ASan. |
 | Apple Clang rejects `-fsanitize=leak` / ASan `detect_leaks=1` | ASan on macOS arm64 | Tool limitation; Linux CI runs standalone LSan job, macOS CI runs ASan+UBSan without leak detection; no code waiver |
 
-There are currently **no active sanitizer waivers**. All sanitizer CI jobs are
-expected to pass without suppressions.
+The only active waiver is the scoped third-party libFLAC UBSan waiver above;
+all ASan/LSan/TSan instrumentation and all LabSound/test UBSan checks remain
+unwaived.

@@ -143,6 +143,13 @@ labsound_add_test(
         "LABSOUND_TEST_SAMPLE_DIR=\"${LABSOUND_ROOT}/assets/samples\"")
 
 labsound_add_test(
+    NAME audio_io_codecs_test
+    SOURCES audio_io_codecs_test.cpp
+    LABELS rigor audio io codecs media
+    DEFINES
+        "LABSOUND_TEST_CODEC_DIR=\"${LABSOUND_ROOT}/tests/assets\"")
+
+labsound_add_test(
     NAME hrtf_loader_regression_test
     SOURCES hrtf_loader_regression_test.cpp
     LABELS rigor regression hrtf

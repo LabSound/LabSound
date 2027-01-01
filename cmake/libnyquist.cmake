@@ -30,6 +30,13 @@ function(labsound_find_libnyquist)
             if(NOT _labsound_patch_result EQUAL 0)
                 message(FATAL_ERROR "Failed to patch fetched libnyquist sources")
             endif()
+            if(TARGET libnyquist AND LABSOUND_ENABLE_UBSAN)
+                # Scoped third-party UBSan waiver: bundled libFLAC bitreader.c
+                # sign-extends via signed left shift (shift-base UB) while
+                # decoding valid FLAC streams. Keep ASan/LSan/TSan enabled for
+                # libnyquist; LabSound/tests remain fully UBSan-instrumented.
+                target_compile_options(libnyquist PRIVATE -fno-sanitize=undefined)
+            endif()
             set(libnyquist_SOURCE_DIR "${libnyquist_SOURCE_DIR}" PARENT_SCOPE)
         endif()
     endif()
