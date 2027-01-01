@@ -265,6 +265,7 @@ PeakCompNode::PeakCompNode(AudioContext & ac)
     m_processor.reset(new PeakCompNodeInternal());
 
     auto n = static_cast<PeakCompNodeInternal *>(m_processor.get());
+    internalNode = n;  // non-owning back-pointer used by param accessors
     n->m_threshold = param("threshold");
     n->m_ratio = param("ratio");
     n->m_attack = param("attack");

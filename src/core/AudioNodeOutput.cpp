@@ -56,6 +56,10 @@ void AudioNodeOutput::setNumberOfChannels(ContextRenderLock & r, int numberOfCha
     if (m_numberOfChannels == numberOfChannels) return;
     m_desiredNumberOfChannels = numberOfChannels;
     m_internalBus.reset(new AudioBus(numberOfChannels, AudioNode::ProcessingSizeInFrames));
+    // A channel-count change during process() invalidates any in-place bus
+    // supplied for the previous channel layout; fall back to the new internal
+    // bus until the next pull establishes a matching in-place bus.
+    m_inPlaceBus = nullptr;
 }
 
 void AudioNodeOutput::updateInternalBus()

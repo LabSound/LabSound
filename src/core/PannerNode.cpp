@@ -141,6 +141,12 @@ PannerNode::PannerNode(AudioContext & ac)
             m_coneEffect->setOuterAngle(m_coneOuterAngle->valueFloat());
         });
 
+    // Initialize distanceModel setting to its WebAudio default (inverse) and
+    // keep the setting value consistent with DistanceEffect's default model.
+    // Without this, explicitly selecting LINEAR_DISTANCE (enum 0) matches the
+    // zero-initialized AudioSetting value and the change callback never runs.
+    m_distanceModel->setUint32(static_cast<uint32_t>(INVERSE_DISTANCE));
+
     m_panningModel->setUint32(static_cast<uint32_t>(EQUALPOWER));
     m_panningModel->setValueChanged(
         [this]() {

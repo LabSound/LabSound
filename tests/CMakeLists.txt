@@ -90,6 +90,11 @@ labsound_add_test(
     LABELS smoke node sfxr)
 
 labsound_add_test(
+    NAME sfxr_node_oracle_test
+    SOURCES sfxr_node_oracle_test.cpp
+    LABELS oracle node sfxr baseline)
+
+labsound_add_test(
     NAME adsr_node_smoke_test
     SOURCES adsr_node_smoke_test.cpp
     LABELS smoke node adsr)
@@ -143,6 +148,89 @@ labsound_add_test(
     NAME pwm_node_oracle_test
     SOURCES pwm_node_oracle_test.cpp
     LABELS oracle node pwm)
+
+labsound_add_test(
+    NAME gain_node_oracle_test
+    SOURCES gain_node_oracle_test.cpp
+    LABELS oracle node gain)
+
+labsound_add_test(
+    NAME delay_node_oracle_test
+    SOURCES delay_node_oracle_test.cpp
+    LABELS oracle node delay)
+
+labsound_add_test(
+    NAME stereopanner_node_oracle_test
+    SOURCES stereopanner_node_oracle_test.cpp
+    LABELS oracle node stereopanner)
+
+labsound_add_test(
+    NAME audiodestination_node_oracle_test
+    SOURCES audiodestination_node_oracle_test.cpp
+    LABELS oracle node audiodestination)
+
+labsound_add_test(
+    NAME oscillator_node_oracle_test
+    SOURCES oscillator_node_oracle_test.cpp
+    LABELS oracle node oscillator)
+
+labsound_add_test(
+    NAME biquadfilter_node_oracle_test
+    SOURCES biquadfilter_node_oracle_test.cpp
+    LABELS oracle node biquadfilter)
+
+labsound_add_test(
+    NAME noise_node_oracle_test
+    SOURCES noise_node_oracle_test.cpp
+    LABELS oracle node noise)
+
+labsound_add_test(
+    NAME panner_node_oracle_test
+    SOURCES panner_node_oracle_test.cpp
+    LABELS oracle node panner)
+
+labsound_add_test(
+    NAME sampledaudio_node_oracle_test
+    SOURCES sampledaudio_node_oracle_test.cpp
+    LABELS oracle node sampledaudio)
+
+labsound_add_test(
+    NAME adsr_node_oracle_test
+    SOURCES adsr_node_oracle_test.cpp
+    LABELS oracle node adsr)
+
+labsound_add_test(
+    NAME polyblep_node_oracle_test
+    SOURCES polyblep_node_oracle_test.cpp
+    LABELS oracle node polyblep)
+
+labsound_add_test(
+    NAME convolver_node_oracle_test
+    SOURCES convolver_node_oracle_test.cpp
+    LABELS oracle node convolver)
+
+labsound_add_test(
+    NAME supersaw_node_oracle_test
+    SOURCES supersaw_node_oracle_test.cpp
+    LABELS oracle node supersaw)
+
+labsound_add_test(
+    NAME peakcomp_node_oracle_test
+    SOURCES peakcomp_node_oracle_test.cpp
+    LABELS oracle node peakcomp baseline)
+
+labsound_add_test(
+    NAME dynamicscompressor_node_oracle_test
+    SOURCES dynamicscompressor_node_oracle_test.cpp
+    LABELS oracle node dynamicscompressor baseline)
+
+labsound_add_test(
+    NAME diagnostics_errors_smoke_test
+    SOURCES diagnostics_errors_smoke_test.cpp
+    LABELS smoke diagnostics errors
+    DEFINES
+        "LABSOUND_TEST_SAMPLE_DIR=\"${LABSOUND_ROOT}/assets/samples\""
+        "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\"")
 
 add_executable(audio_diff_test
     audio_diff_test.cpp

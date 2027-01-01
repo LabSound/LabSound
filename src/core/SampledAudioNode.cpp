@@ -542,7 +542,12 @@ namespace lab {
             Scheduled& s = _internals->scheduled.at(i);
             if (s.when < quantumDuration)   // has s.when counted down to within this quantum?
             {
-                int32_t offset = (s.when < quantumStartTime) ? 0 : static_cast<int32_t>(s.when * r.context()->sampleRate());
+                // s.when is the remaining delay inside this quantum when it is
+                // positive; once playback has begun (negative) the offset is 0.
+                const double remainingDelay = std::max(0.0, s.when);
+                int32_t offset = static_cast<int32_t>(
+                    remainingDelay * r.context()->sampleRate() + 0.5);
+                offset = std::max(0, std::min(offset, AudioNode::ProcessingSizeInFrames - 1));
                 renderSample(r, s, (size_t) offset, AudioNode::ProcessingSizeInFrames);
                 output(0)->bus(r)->clearSilentFlag();
                 if (s.cursor > _internals->greatest_cursor)

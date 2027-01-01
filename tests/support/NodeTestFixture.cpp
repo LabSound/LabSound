@@ -232,6 +232,11 @@ bool NodeTestFixture::disconnect(std::shared_ptr<AudioNode> destination,
         setError("disconnect() called before setUp()");
         return false;
     }
+    if (!destination && !source)
+    {
+        setError("disconnect() requires a destination or source node");
+        return false;
+    }
     try
     {
         _context->disconnect(destination, source, destIndex, srcIndex);
@@ -275,6 +280,11 @@ bool NodeTestFixture::setParam(const char * name, float value, bool snap, AudioN
         _error = std::string("parameter not found: ") + (name ? name : "(null)");
         return false;
     }
+    if (!std::isfinite(value))
+    {
+        _error = std::string("non-finite parameter value for: ") + (name ? name : "(null)");
+        return false;
+    }
     p->setValue(value);
     if (snap)
         p->resetSmoothedValue();
@@ -313,6 +323,17 @@ bool NodeTestFixture::setSettingUint(const char * name, uint32_t value, AudioNod
         _error = std::string("setting not found: ") + (name ? name : "(null)");
         return false;
     }
+    if (s->type() == SettingType::Enum && s->enums())
+    {
+        int count = 0;
+        while (s->enums()[count] != nullptr)
+            ++count;
+        if (value >= static_cast<uint32_t>(count))
+        {
+            _error = std::string("enum index out of range for setting: ") + (name ? name : "(null)");
+            return false;
+        }
+    }
     s->setUint32(value);
     return true;
 }
@@ -325,10 +346,26 @@ bool NodeTestFixture::setSettingEnum(const char * name, int value, AudioNode * t
         _error = std::string("setting not found: ") + (name ? name : "(null)");
         return false;
     }
+    if (s->type() != SettingType::Enum)
+    {
+        _error = std::string("setting is not an enum: ") + (name ? name : "(null)");
+        return false;
+    }
     if (value < 0)
     {
         _error = std::string("invalid enum value for setting: ") + (name ? name : "(null)");
         return false;
+    }
+    if (s->enums())
+    {
+        int count = 0;
+        while (s->enums()[count] != nullptr)
+            ++count;
+        if (value >= count)
+        {
+            _error = std::string("enum index out of range for setting: ") + (name ? name : "(null)");
+            return false;
+        }
     }
     s->setEnumeration(value);
     return true;

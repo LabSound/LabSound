@@ -302,6 +302,219 @@ TSan results.
 
 ## Node-specific wiring notes
 
+- **PeakComp baseline (`peakcomp_node_oracle_test`, labels `oracle;node;peakcomp;baseline`)**
+  — PeakCompNode is LabSound/two-big-ears-specific, not a textbook standard;
+  current behavior is adopted as the baseline contract and characterized by a
+  block-aware reference in this test. Documented current behavior:
+  - Parameter defaults: `threshold=0 dB`, `ratio=1`, `attack=0.001 ms`,
+    `release=0.001 ms`, `makeup=0 dB`, `knee=0`.
+  - Threshold conversion: `v <= 0 ? 10^(0.05*v) : 0` (dB to linear; positive
+    threshold maps to linear 0, i.e. full-scale threshold).
+  - Ratio conversion: `v >= 1 ? 1/v : 1`.
+  - Attack/release are milliseconds: values `< 0.001` clamp to 1 microsecond,
+    otherwise `v*0.001` seconds; makeup is `10^(0.05*v)` linear gain.
+  - Knee values in `[0,1]` set smoothing time `0.02*v` seconds; out-of-range
+    values leave the previous knee value (fresh node = 0, hard knee).
+  - The envelope is the signed sum of source channels (not abs/peak/max);
+    opposite-phase stereo channels cancel in the detector.
+  - Gain is `clamp((threshold + ratio*(env-threshold))/env, 0, 1)`, applied to
+    all output channels and multiplied by makeup.
+  - Recursive release/attack/knee state is copied once per render block from
+    the last sample of that block (`[1]` = previous block state inside the
+    sample loop), so slow attack/release/knee behavior is block-size dependent;
+    with default 1 microsecond time constants the response is effectively
+    instantaneous per sample. Runtime params are read once per process block.
+  - `reset()` is currently a no-op for recursive state; a fresh node/context is
+    the clean reset baseline. Baseline tests cover defaults/neutral unity,
+    makeup dB law, threshold/ratio static curve (including negative thresholds
+    and positive-threshold mapping), dynamic attack/release/knee against the
+    block-aware reference, stereo signed-sum envelope (in-phase compression vs
+    opposite-phase cancellation), extremes/bounds and zero-input silence.
+  - Oracle-found fix: `PeakCompNode` parameter accessors
+    (`threshold()/ratio()/attack()/release()/makeup()/knee()`) dereferenced a
+    null back-pointer; constructor now sets `internalNode`.
+- **DynamicsCompressor baseline (`dynamicscompressor_node_oracle_test`,
+  labels `oracle;node;dynamicscompressor;baseline`)** — WebKit-derived ad hoc
+  compressor; current behavior is adopted as the baseline contract and
+  characterized in tests/documentation:
+  - Node params/defaults: threshold `-24 dB`, knee `30 dB`, ratio `12`,
+    attack `0.003 s`, release `0.250 s`, reduction readback `0 dB`; params are
+    read once per process block; output conforms to active input channels.
+  - Fixed kernel defaults not exposed by the node: look-ahead pre-delay
+    `0.006 s` (288 frames at 48 kHz = reported latency), metering release
+    `0.325 s`, 4-stage emphasis filters with stage gain `4.4 dB`, stage ratio
+    `2`, anchor normalized `15000/22500`, release zones `[0.09, 0.16, 0.42,
+    0.98]`, post-gain `0 dB`, effect blend `1` (fully wet), 32-frame detector
+    divisions.
+  - Static curve: linear below threshold; exponential knee
+    `linearThreshold + (1-exp(-k*(x-linearThreshold)))/k` up to
+    `threshold+knee` dB with stiffness `k` found by 15-step geometric search
+    matching slope `1/ratio`; constant `1/ratio` slope above; fixed full-range
+    makeup `(1/saturate(1,k))^0.6` (not unity; boosts quiet signals, e.g.
+    ~+3.66 dB for defaults). DC steady output matches
+    `sign(x)*saturate(|x|)*makeup`.
+  - Detector/dynamics: pre-emphasis (4 zero-pole stages; DC gain unity) ->
+    compressor -> inverse de-emphasis (DC gain unity); stereo-linked detector
+    uses `max(abs(L),abs(R))` (opposite-phase channels do not cancel);
+    pre-delayed signal is gain-applied from the undelayed detector; detector
+    release `2.5 ms`; attack clamps to `>= 1 ms`; adaptive 4-zone polynomial
+    release; gain warp `sin(pi/2 * compressorGain)`.
+  - Reduction readback is dB of the post-warp detector gain (peak/min hold with
+    `0.325 s` release); it includes a startup attack dip (e.g. ~-0.79 dB for
+    low-level signals) and takes several seconds to settle to the static value.
+  - `reset()` clears pre/post filter and compressor kernel state.
+  - Baseline tests cover metadata/defaults, ratio=1 static curve, DC static
+    curve over levels and threshold/knee/ratio sweeps against independent
+    curve math, settled metering readback, 288-frame pre-delay latency,
+    stereo-linked max-abs detection/opposite-phase behavior, dynamic
+    step/reduction recovery, and extreme/silence finiteness.
+- **SFXR baseline (`sfxr_node_oracle_test`, labels `oracle;node;sfxr;baseline`)**
+  — SFXR is an ad hoc "fantasy" sound-effect generator ported from
+  DrPetter's sfxr/jsFXr; current behavior is adopted as the baseline contract
+  and locked with characterization tests. Documented current behavior:
+  - Node shape: scheduled source with no inputs and one mono output; `name()`
+    is `SFXR`. Settings: `preset` enum `Default(0), Coin(1), Laser(2),
+    Explosion(3), Power Up(4), Hit(5), Jump(6), Select(7), Mutate(8),
+    Random(9)` (default `Default`); `waveType` enum `Square(0), Sawtooth(1),
+    Sine(2), Noise(3)` (default `Square`). Invalid enum indices are ignored.
+    `AudioSetting` ignores same-value writes, so setting `preset` to its
+    current value is a no-op (e.g. selecting `Default` on a fresh node does
+    not restore edited parameters; use `setDefaultBeep()`).
+  - Parameters (defaults; ranges in brackets): envelope `attack=0`,
+    `sustain=0.3`, `sustainPunch=0`, `decay=0.4` (all `[0,1]`); pitch/tone
+    `startFrequency=0.3`, `minFrequency=0`, `slide=0` (`[-1,1]`),
+    `deltaSlide=0`, `vibratoDepth=0`, `vibratoSpeed=0`, `changeAmount=0`
+    (`[-1,1]`), `changeSpeed=0`, `squareDuty=0`, `dutySweep=0` (`[-1,1]`);
+    repeat/phaser `repeatSpeed=0`, `phaserOffset=0` (`[-1,1]`),
+    `phaserSweep=0` (`[-1,1]`); filters `lpFilterCutoff=1`,
+    `lpFilterCutoffSweep=0` (`[-1,1]`), `lpFilterResonance=0`,
+    `hpFilterCutoff=0`, `hpFilterCutoffSweep=0` (`[-1,1]`); unspecified
+    ranges are `[0,1]`. `AudioParam::setValue` rejects NaN/Inf but does not
+    clamp finite out-of-range values; the engine clamps internal duty to
+    `[0,0.5]`, lowpass coefficient to `[0,0.1]`, highpass coefficient to
+    `[1e-5,0.1]`, and final output to `[-1,1]` (NaN bypasses the clamp
+    comparisons).
+  - Synthesis rate/scale baseline: the SFXR engine always runs its fixed
+    44.1 kHz-style sample clock (one internal envelope/pitch step per output
+    frame, 8x waveform supersampling) and ignores the context sample rate.
+    The emitted sample sequence is identical at 44.1 kHz and 48 kHz contexts
+    (48 kHz playback is therefore ~48/44.1 sharper than `frequencyInHz`);
+    envelope seconds helpers assume 44100. Master volume is fixed at `0.05`,
+    `sound_vol=0.5`, output is `mean(supersamples) * 0.05` before clamping.
+    `process()` reads settings/params once per render block (raw `value()`,
+    not sample-accurate smoothing/automation); any changed value calls
+    `ResetSample(false)`, which resets phase=0, filter/phaser state, envelope,
+    repeat timer, and regenerates noise—so a live parameter edit restarts the
+    envelope mid-sound. `reset()` is a no-op; `tailTime`/`latencyTime` are 0.
+  - Waveforms: `Square` uses internal duty
+    `clamp(0.5 - 0.5*squareDuty, 0, 0.5)` (swept by
+    `-dutySweep*0.00005`/frame), so `squareDuty=0` is a 50% square,
+    `0.5` is 25% positive / 75% negative, and `1` is 0% (constant negative
+    DC); samples are `+0.5` when `phase/period < duty`, else `-0.5`.
+    `Sawtooth` is `1 - 2*fp`; `Sine` is `sin(2*pi*fp)`; `Noise` indexes a
+    32-entry `rand()`-filled buffer by `phase*32/period`, refilled at each
+    period wrap.
+  - Pitch/slide/min-frequency: base period
+    `fperiod = 100/(startFrequency^2+0.001)` supersamples (8 per output
+    frame), `period = int(fperiod)` (minimum 8); per-frame slide multiplies
+    `fperiod` by `1 - slide^3*0.01` (+ `deltaSlide` changes that multiplier by
+    `-deltaSlide^3*1e-6`/frame). `minFrequency` sets
+    `fmaxperiod = 100/(minFrequency^2+0.001)`; exceeding it clamps period and,
+    if `minFrequency>0`, stops the sample early. Vibrato speed is
+    `vibratoSpeed^2*0.01`, depth `vibratoDepth*0.5`, multiplying period by
+    `1 + sin(vib_phase)*depth`. Arpeggio triggers once after
+    `int((1-changeSpeed)^2*20000 + 32)` frames (`0` when speed=1), multiplying
+    period by `1 - amount^2*0.9` for `amount>=0` or `1 + amount^2*10` for
+    negative. `repeatSpeed` resets pitch/duty/vibrato/arp timers (not phase,
+    filter, or envelope) every `int((1-repeatSpeed)^2*20000 + 32)` frames,
+    disabled at 0.
+  - Envelope: stage lengths are `int(p^2 * 100000)` frames for attack, sustain,
+    decay (independent of context rate). Attack gain is `t/lenA`; sustain gain
+    is `1 + 2*sustainPunch*(1 - t/lenS)` (peak `1+2*punch`, decaying to 1);
+    decay gain is `1 - t/lenD`; after decay the sample stops and the buffer is
+    zeroed. With nonzero sustain/decay lengths the default beep has 25001
+    nonzero frames (sum lengths + 1; default lengths 0 + 9000 + 16000).
+    Because lengths use `p^2`, negative envelope parameters behave like their
+    positive magnitudes. Baseline division-by-zero quirk: `sustain` length 0
+    yields one NaN transition frame at the attack/sustain boundary; `decay`
+    length 0 yields two NaN frames; attack=sustain=decay=0 yields three NaN
+    frames then silence (tests characterize this rather than requiring
+    finite output for zero-length sustain/decay).
+  - Filters/phaser quirks: lowpass cutoff `1` bypasses (`fltp=sample`);
+    otherwise state-variable filter with `fltw=cutoff^3*0.1`, swept by
+    `1 + lpFilterCutoffSweep*1e-4` per frame, and
+    `fltdmp=min(0.8, 5/(1+resonance^2*20)*(0.01+fltw))`. Resonance only
+    affects synthesis when cutoff < 1 (cutoff 0 mutes); the `filter_on` flag is
+    unused. Highpass is never a true bypass: `flthp = cutoff^2*0.1` is clamped
+    every frame to `[1e-5, 0.1]` and swept by `1 + hpFilterCutoffSweep*0.0003`,
+    so cutoff 0 still clamps to `1e-5`, producing a slow leaky differentiator
+    (default square droops ~4e-6/frame inside a half cycle and edges overshoot
+    to peak ~0.05027). Phaser writes the current sample then adds
+    `phaser_buffer[(ipp-iphase+1024)&1023]`; at `phaserOffset=0` `iphase=0`,
+    so it reads the freshly written slot and doubles the sample (default
+    square ±0.5 becomes ±~0.05 after scaling). Nonzero offset uses
+    `sign(offset)*offset^2*1020` delay and `sign(sweep)*sweep^2` per-frame
+    phase increment, mixing an initially-empty delayed copy (first frame
+    ~half amplitude).
+  - Presets/random caveat: `Default` (and `setDefaultBeep()`) is deterministic
+    and matches node defaults. `Coin/Laser/Explosion/Power Up/Hit/Jump/Select`
+    use libc `rand()` (`rnd/frnd`, global unseeded state) so exact parameters
+    and waveforms depend on process/call history; only documented invariants
+    are tested (e.g. Explosion is always Noise, Jump always Square, presets
+    1–7 have zero attack). `mutate()` perturbs a random subset of parameters
+    by ±0.05; `randomize()` randomizes parameters while preserving
+    `waveType`, resets `minFrequency=0`, and extends envelope times if very
+    short. Both use `rand()` and are tested only for finite/bounded/audible
+    output and preserved waveType.
+  - Conversion-helper baseline: `envelopeTimeInSeconds(p)=p^2*100000/44100`
+    and inverse `sqrt(t*44100/100000)`; `frequencyInHz(p)=(p^2+0.001)*3528`
+    and inverse `sqrt(max(0, hz/3528 - 0.001))` (at 0 round-trip maps 0 Hz to
+    3.528 Hz); vibrato uses `vibMagic=44100*10/64`,
+    `vibratoInHz(s)=68.90625*s^2` with consistent inverse.
+    `filterFreqInHz(p)` returns 44100 for `p>=1`, else
+    `352800 * flurp(p^3/10)`; `filterFreqInSfxrUnits(hz)` returns 1 for
+    `hz>=44100`, else `cbrt(hz/(hz+352800))`—it omits the factor 10 inside the
+    cube root, so 1000 Hz round-trips to ~99.7 Hz (exact only at the endpoint).
+    `setStartFrequencyInHz`/`setVibratoSpeedInHz` use those inverse helpers.
+  - Baseline tests cover metadata/defaults/ranges/enum names and helper
+    conversions; deterministic default beep duration/droop/overshoot/restart;
+    sample-rate-independent sample sequence; deterministic Square/Sawtooth/
+    Sine vs rand()-backed Noise bounds; envelope p^2 length law, attack ramp,
+    sustain punch; startFrequency/slide/minFrequency early stop; squareDuty
+    mapping; repeat/arpeggio/vibrato; lowpass/highpass/phaser quirks and
+    sweeps; delayed start (0.05 s→2400 frames at 48k), live-change envelope
+    reset, stop/restart and teardown/restart; preset/mutate/randomize
+    invariants and same-value no-op; max/min/out-of-range/negative/NaN
+    parameter edges including the zero-envelope NaN quirk.
+- **Node oracle tests (`*_node_oracle_test`, labels `oracle;node;<name>`)** —
+  independent math/FFT references for the straightforward analytical nodes:
+  `oscillator`, `noise`, `polyblep`, `supersaw`, `sampledaudio`, `adsr`,
+  `biquadfilter`, `convolver`, `delay`, `gain`, `panner`, `stereopanner`,
+  `audiodestination` (plus `pwm_node_oracle_test`). They use analytic
+  waves/envelopes/transfer functions, direct convolution/DFT references, or
+  test-side waveform models, not LabSound self-comparison. `peakcomp`,
+  `dynamicscompressor`, and `sfxr` are characterized as documented baseline
+  contracts (below).
+  Oracle-found fixes:
+  - `OscillatorNode` FastSine phase wrapping (was `phase -= 0.5*pi` instead of
+    full `2*pi` wrap, producing a unipolar hump) and missing amplitude/bias
+    application in the FastSine branch.
+  - `PannerNode` distanceModel default/effect initialization now agrees
+    (linear distance model enum 0 no longer silently remains inverse).
+  - `AudioNodeOutput::setNumberOfChannels` now clears `m_inPlaceBus`, fixing a
+    crash when channel count changes mid-render (e.g. stereo merger into a
+    mono destination).
+  - `SampledAudioNode` delayed `start(when)` offset now uses remaining delay
+    inside the render quantum (start time hits the exact sample frame).
+- **Diagnostics/errors (`diagnostics_errors_smoke_test`)** — failure-path smoke:
+  unknown/null node ids and registry-null factories, buildGraph exceptions,
+  invalid wiring connect/disconnect, missing and malformed sample/impulse/HRTF
+  assets (via `TempDir` garbage files), invalid enum names/indices and
+  NaN/Inf/unknown parameters, unsupported 3-channel input into StereoPanner
+  (finite/no crash), clean teardown, and successful recovery in later
+  fixtures. `AudioSetting` now rejects out-of-range enum indices for enum
+  settings; fixture `setParam` rejects non-finite values and enum/uint setting
+  helpers reject invalid enum indices with diagnostics.
 - **Node wiring inventory (`node_wiring_smoke_test`)** — table-driven smoke
   over the 17 stable v1 node types: resolves registry name/descriptor,
   constructs the node (fixture destination for `AudioDestination`), checks
@@ -324,8 +537,9 @@ TSan results.
   `SupersawNode::process`.
 - **SFXR (`SFXR_1_0`, `sfxr_node_smoke_test`)** — scheduled source, one
   output/no inputs, must `start(when)`. `preset`/`waveType` enum settings
-  (waveType Square/Sawtooth/Sine/Noise); output clamped to [-1, 1]. Tests use
-  only deterministic Default preset and waveform names (not random presets).
+  (waveType Square/Sawtooth/Sine/Noise); output clamped to [-1, 1]. Smoke tests
+  use only deterministic Default preset and waveform names; see the SFXR
+  baseline section above for the full characterization contract.
 - **ADSR (`ADSR_1_0`, `adsr_node_smoke_test`)** — one input/one output;
   source -> ADSR -> destination. `gate` AudioParam starts 0 (closed, silent);
   gate > 0 triggers envelope. Envelope times/levels and `oneShot` are settings

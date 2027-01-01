@@ -93,7 +93,15 @@ public:
     void setUint32(uint32_t v, bool notify = true)
     {
         if (v == _vali) return;
-        _vali = v;
+        if (_desc->type == SettingType::Enum && _desc->enums)
+        {
+            int count = 0;
+            while (_desc->enums[count] != nullptr)
+                ++count;
+            if (static_cast<int>(v) >= count)
+                return;
+        }
+        _vali = static_cast<int>(v);
         if (notify && _valueChanged) _valueChanged();
     }
 
@@ -101,6 +109,14 @@ public:
     {
         if (v == _vali) return;
         if (v < 0) return;
+        if (_desc->type == SettingType::Enum && _desc->enums)
+        {
+            int count = 0;
+            while (_desc->enums[count] != nullptr)
+                ++count;
+            if (static_cast<int>(v) >= count)
+                return;
+        }
         _vali = static_cast<int>(v);
         if (notify && _valueChanged) _valueChanged();
     }
