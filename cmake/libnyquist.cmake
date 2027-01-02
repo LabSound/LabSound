@@ -11,7 +11,7 @@ set(FETCHCONTENT_UPDATES_DISCONNECTED_LIBNYQUIST ON)
 
 # Pinned upstream commit: upgrade deliberately via tests/tools/verify_pinned_gate.py
 # and the upgrade criteria in docs/CI_AND_RELEASE_CHECKS.md.
-set(LABSOUND_LIBNYQUIST_GIT_TAG "e687b0ed3e68e2cfd82fb9d4caa652dbdce2b762"
+set(LABSOUND_LIBNYQUIST_GIT_TAG "00d0b53d488bc7ee07ebfe2455a4417df03d924e"
     CACHE STRING "Pinned libnyquist git commit")
 
 function(labsound_find_libnyquist)

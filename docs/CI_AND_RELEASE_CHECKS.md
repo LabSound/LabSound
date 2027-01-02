@@ -30,8 +30,10 @@ The repository deliberately pins both dependency revisions and the golden
 behavior baseline:
 
 - **libnyquist:** `LABSOUND_LIBNYQUIST_GIT_TAG` in `cmake/libnyquist.cmake`
-  (`e687b0ed3e68e2cfd82fb9d4caa652dbdce2b762` at time of writing), with the
-  idempotent `cmake/patch_libnyquist.cmake` bounds patch.
+  (`00d0b53d488bc7ee07ebfe2455a4417df03d924e` at time of writing); this
+  revision includes the WAV chunk-bounds patch previously applied by
+  `cmake/patch_libnyquist.cmake` (kept as an idempotent compatibility fallback)
+  plus WAV encoder, Ogg Vorbis, and FLAC decoder leak fixes.
 - **miniaudio:** `LABSOUND_MINIAUDIO_GIT_TAG` in `cmake/miniaudio.cmake`
   (`9634bedb5b5a2ca38c1ee7108a9358a4e233f14d` at time of writing).
 - **Golden baseline:** `tests/golden/v1/manifest.json` `labsound_commit`

@@ -348,10 +348,10 @@ TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1 \
 `.github/workflows/sanitizers.yml` runs ASan+UBSan on Ubuntu and macOS,
 standalone LSan on Ubuntu, and TSan on Ubuntu with the full CTest suite. On
 Apple platforms, keep FFT-using contexts serialized as noted above when
-interpreting TSan results. Fetched libnyquist builds receive an idempotent
-CMake patch (`cmake/patch_libnyquist.cmake`) for the upstream
-`ScanForChunk` WAV bounds over-read; no sanitizer suppression/waiver is
-currently active.
+interpreting TSan results. The pinned libnyquist revision includes the
+`ScanForChunk` WAV bounds fix (the idempotent `cmake/patch_libnyquist.cmake`
+remains as a compatibility fallback) plus WAV encoder, Ogg Vorbis, and failed
+FLAC-init leak fixes; no sanitizer suppression/waiver is currently active.
 
 Triage and waiver policy (full details and current findings log in
 `tests/sanitizers/README.md`): fix LabSound-owned findings, prefer a minimal
