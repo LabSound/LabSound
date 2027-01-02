@@ -1,7 +1,7 @@
 
 #include "LabSound/extended/Registry.h"
+#include "LabSound/extended/Logging.h"
 
-#include <cstdio>
 #include <memory>
 #include <map>
 #include <mutex>
@@ -45,7 +45,7 @@ NodeRegistry::~NodeRegistry()
 
 bool NodeRegistry::Register(char const* const name, AudioNodeDescriptor* desc, CreateNodeFn c, DeleteNodeFn d)
 {
-    printf("Registering %s\n", name);
+    LOG_DEBUG("Registering %s", name);
     _detail->descriptors[name] = { name, desc, c, d };
     return true;
 }

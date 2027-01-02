@@ -12,6 +12,7 @@
 #include "internal/HRTFDatabase.h"
 
 #include "LabSound/extended/AudioContextLock.h"
+#include "LabSound/extended/Logging.h"
 
 //// for debugging only
 #include "LabSound/extended/ADSRNode.h"
@@ -976,17 +977,17 @@ void AudioContext::debugTraverse(AudioNode * root)
         // actually do the things in graph order
         if (w.type == processNode) {
             if (auto adsr = dynamic_cast<ADSRNode*>(w.node)) {
-                printf("%s %s %s Inputs silent: %s\n",
-                       w.node->name(),
-                       schedulingStateName(w.node->_self->_scheduler.playbackState()),
-                       adsr->finished(renderLock)? "Finished": "Playing",
-                       w.node->inputsAreSilent(renderLock) ? "yes" : "no");
+                LOG_TRACE("%s %s %s Inputs silent: %s",
+                          w.node->name(),
+                          schedulingStateName(w.node->_self->_scheduler.playbackState()),
+                          adsr->finished(renderLock) ? "Finished" : "Playing",
+                          w.node->inputsAreSilent(renderLock) ? "yes" : "no");
             }
             else {
-                printf("%s %s Inputs silent: %s\n",
-                       w.node->name(),
-                       schedulingStateName(w.node->_self->_scheduler.playbackState()),
-                       w.node->inputsAreSilent(renderLock) ? "yes" : "no");
+                LOG_TRACE("%s %s Inputs silent: %s",
+                          w.node->name(),
+                          schedulingStateName(w.node->_self->_scheduler.playbackState()),
+                          w.node->inputsAreSilent(renderLock) ? "yes" : "no");
             }
         }
     }
@@ -1000,7 +1001,7 @@ void AudioContext::diagnose(std::shared_ptr<AudioNode> n)
 void AudioContext::diagnosed_silence(const char* msg)
 {
     if (_diagnose) {
-        printf("*** ls::diagnosed silence: %s:%s\n", _diagnose->name(), msg);
+        LOG_TRACE("*** ls::diagnosed silence: %s:%s", _diagnose->name(), msg);
     }
 }
 

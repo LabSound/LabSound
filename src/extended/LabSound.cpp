@@ -17,7 +17,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <iostream>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -195,7 +194,7 @@ void LabSoundAssertLog(const char * file_, int line, const char * function_, con
     const char * file = file_ ? file_ : "Unknown source file";
     const char * function = function_ ? function_ : "";
     const char * assertion = assertion_ ? assertion_ : "Assertion failed";
-    printf("Assertion: %s:%s:%d - %s\n", function, file, line, assertion);
+    LabSoundLog(LOGLEVEL_ERROR, file, line, "Assertion: %s:%s:%d - %s", function, file, line, assertion);
 }
 
 std::once_flag register_all_flag;

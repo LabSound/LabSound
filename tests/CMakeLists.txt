@@ -351,6 +351,17 @@ labsound_add_test(
         "LABSOUND_TEST_SAMPLE_DIR=\"${LABSOUND_ROOT}/assets/samples\""
         "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\"")
 
+labsound_add_test(
+    NAME logging_smoke_test
+    SOURCES logging_smoke_test.cpp
+    LABELS smoke logging)
+
+labsound_add_test(
+    NAME logging_policy_test
+    SOURCES logging_policy_test.cpp
+    LABELS rigor logging policy
+    DEFINES "LABSOUND_SOURCE_DIR=\"${LABSOUND_ROOT}\"")
+
 add_executable(audio_diff_test
     audio_diff_test.cpp
     audio_diff.cpp)

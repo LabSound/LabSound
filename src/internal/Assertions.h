@@ -44,11 +44,11 @@
         }                                                                \
     while (0)
 
-#define FATAL(...)                                    \
-    do                                                \
-    {                                                 \
-        LabSoundLog(__FILE__, __LINE__, __VA_ARGS__); \
-        CRASH();                                      \
+#define FATAL(...)              \
+    do                          \
+    {                           \
+        LOG_FATAL(__VA_ARGS__); \
+        CRASH();                \
     } while (0)
 
 #define ASSERT_UNUSED(variable, assertion) ASSERT(assertion)

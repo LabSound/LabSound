@@ -44,6 +44,8 @@ THE SOFTWARE.
 #include <stdlib.h>
 #include <string.h>
 
+#include "LabSound/extended/Logging.h"
+
 #ifdef _MSC_VER
 // disable unreferenced local variable, 32 to 64 bit cast warnings, double to float warnings
 #pragma warning(disable : 4101)
@@ -354,7 +356,7 @@ int sp_conv_init(sp_data * sp, sp_conv * p, sp_ftbl * ft, SPFLOAT iPartLen)
     p->partSize = (int) lrintf(p->iPartLen);
     if (p->partSize < 4 || (p->partSize & (p->partSize - 1)) != 0)
     {
-        fprintf(stderr, "conv: invalid partition size.\n");
+        LOG_ERROR("Convolver: invalid partition size %d", p->partSize);
         return SP_NOT_OK;
     }
 
@@ -370,7 +372,7 @@ int sp_conv_init(sp_data * sp, sp_conv * p, sp_ftbl * ft, SPFLOAT iPartLen)
 
     if (n <= 0)
     {
-        fprintf(stderr, "uh oh.\n");
+        LOG_ERROR("Convolver: impulse length produces no samples");
         return SP_NOT_OK;
     }
 

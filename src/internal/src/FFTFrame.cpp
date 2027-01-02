@@ -6,10 +6,6 @@
 
 #include "internal/FFTFrame.h"
 
-#ifndef NDEBUG
-#include <stdio.h>
-#endif
-
 #include "LabSound/core/Macros.h"
 #include <complex>
 
@@ -235,25 +231,24 @@ void FFTFrame::print()
     FFTFrame & frame = *this;
     float * realP = frame.realData();
     float * imagP = frame.imagData();
-    printf("**** \n");
-    printf("DC = %f : nyquist = %f\n", realP[0], imagP[0]);
+    LOG_DEBUG("****");
+    LOG_DEBUG("DC = %f : nyquist = %f", realP[0], imagP[0]);
 
     int n = m_FFTSize / 2;
 
     for (int i = 1; i < n; i += 16)
     {
-        printf("[%d] ", i);
         for (int j = 0; j < 16; ++j)
         {
-            double mag = sqrt(realP[i] * realP[i] + imagP[i] * imagP[i]);
-            double phase = atan2(realP[i], imagP[i]);
-            printf("(%f, %f), ", mag, phase);
-            if (i + j > n)
+            const int k = i + j;
+            if (k >= n)
                 break;
+            double mag = sqrt(realP[k] * realP[k] + imagP[k] * imagP[k]);
+            double phase = atan2(realP[k], imagP[k]);
+            LOG_DEBUG("[%d] (%f, %f)", k, mag, phase);
         }
-        printf("\n");
     }
-    printf("****\n");
+    LOG_DEBUG("****");
 }
 #endif  // NDEBUG
 

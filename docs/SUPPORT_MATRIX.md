@@ -91,6 +91,13 @@ hard-clip distortion; oversampling uses fixed 128-frame blocks).
   accounting via `SamplingInfo` snapshots; queued graph connect/disconnect,
   event dispatch on the update thread, automatic-pull add/remove, suspend/resume
   transitions; steady-state callback allocation audit; sanitizer policies.
+- **Diagnostics/logging:** LabSound source routes diagnostics through the
+  `LOG_TRACE`/`LOG_DEBUG`/`LOG_INFO`/`LOG_WARN`/`LOG_ERROR`/`LOG_FATAL` macros
+  and `LabSoundLog` (guarded by `logging_policy_test`), including scheduler
+  state transitions at `LOG_TRACE`; output can be filtered/quieted or
+  redirected with `log_set_level`/`log_set_quiet`/`log_set_write`. The logger
+  is process-global and not hard-real-time safe; quiet or externally locked
+  callback use is required on render threads.
 - **Known realtime limitations (not hard realtime/wait-free):** the render
   callback still takes a blocking context render mutex and can take other locks
   or allocate during graph edits/fades, channel-count changes, automatic-pull

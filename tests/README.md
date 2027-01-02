@@ -309,7 +309,9 @@ required):
   (`log_set_quiet(1)`) in multithreaded tests/apps. Timestamp conversion is
   thread-safe (`localtime_r`/`localtime_s`) and quiet logging with no file/write
   sink returns before formatting, but logger configuration/lock setup still
-  requires external synchronization.
+  requires external synchronization. Library code routes diagnostics through
+  `LOG_*`/`LabSoundLog` (no direct stdout/iostream writes); scheduler state
+  transitions are `LOG_TRACE` and are suppressed by `log_set_level`/quiet.
 
 ### Sanitizer build configurations and waiver policy
 
@@ -1197,6 +1199,16 @@ interposition/quarantine changes accounting) while metrics are still reported.
   fixtures. `AudioSetting` now rejects out-of-range enum indices for enum
   settings; fixture `setParam` rejects non-finite values and enum/uint setting
   helpers reject invalid enum indices with diagnostics.
+- **Logging (`logging_smoke_test`, `logging_policy_test`)** —
+  `logging_smoke_test` verifies that all `LOG_*` levels reach the
+  `log_set_write` callback with level/message fidelity, level filtering,
+  `LabSoundAssertLog` routing, registry registration diagnostics, and
+  scheduler state transitions. `logging_policy_test` is a source-policy guard
+  that rejects direct `printf`/`fprintf`/`puts`/`putchar`/`std::cout`/
+  `std::cerr`/`std::clog`/`ASN_PRINT` use in LabSound `src/` and `include/`
+  (excluding the logger backend and vendored RtAudio); library diagnostics
+  must use `LOG_TRACE`/`LOG_DEBUG`/`LOG_INFO`/`LOG_WARN`/`LOG_ERROR`/
+  `LOG_FATAL` or `LabSoundLog`.
 - **Node wiring inventory (`node_wiring_smoke_test`)** — table-driven smoke
   over the 17 stable v1 node types: resolves registry name/descriptor,
   constructs the node (fixture destination for `AudioDestination`), checks

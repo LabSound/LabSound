@@ -13,10 +13,10 @@
 #include "AudioProcessor.h"
 #include "LabSound/extended/Registry.h"
 
+#include "LabSound/extended/Logging.h"
+
 #include "PdBase.hpp"
 #include "z_libpd.h"
-
-#include <iostream>
 
 namespace lab
 {
@@ -124,7 +124,7 @@ bool PdNode::PdNodeInternal::initPure(const int numInChannels, const int numOutC
 //--------------------------------------------------------------
 void PdNode::PdNodeInternal::print(const std::string & message)
 {
-    std::cout << message << std::endl;
+    LOG_INFO("%s", message.c_str());
 }
 
 pd::PdBase & PdNode::pd() const

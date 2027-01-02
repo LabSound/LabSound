@@ -39,23 +39,13 @@ void log_set_level(int level);
 void log_set_quiet(int enable);
 void log_set_write(log_WriteFn fn);
 
+// Library diagnostics must go through these macros (or LabSoundLog) rather than
+// writing directly to stdout/stderr or iostreams. Use LOG_TRACE for high-volume
+// render/scheduler tracing, LOG_DEBUG for developer diagnostics, LOG_INFO for
+// lifecycle/status, LOG_WARN/LOG_ERROR for recoverable failures, and LOG_FATAL
+// for fatal paths. Install log_set_write() to receive messages programmatically;
+// log_set_quiet(1) suppresses console/file sinks, while a write sink still runs.
 void LabSoundLog(int level, const char *file, int line, const char *fmt, ...);
 void LabSoundAssertLog(const char * file, int line, const char * function, const char * assertion);
-
-#if 0
-#if defined(_DEBUG) || defined(DEBUG) || defined(LABSOUND_ENABLE_LOGGING)
-#define LOG(...) LabSoundLog(__FILE__, __LINE__, __VA_ARGS__);
-#define LOG_ERROR(...) LabSoundLog(__FILE__, __LINE__, __VA_ARGS__)
-#define LOG_VERBOSE(channel, ...) LabSoundLog(__FILE__, __LINE__, __VA_ARGS__)
-#else
-#define LOG(...)
-#define LOG_ERROR(channel, ...)
-#define LOG_VERBOSE(channel, ...)
-#endif
-
-void LabSoundLog(const char * file, int line, const char * fmt, ...);
-void LabSoundAssertLog(const char * file, int line, const char * function, const char * assertion);
-
-#endif
 
 #endif

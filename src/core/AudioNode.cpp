@@ -12,17 +12,11 @@
 #include "LabSound/core/AudioSetting.h"
 #include "LabSound/extended/AudioContextLock.h"
 
+#include "LabSound/extended/Logging.h"
+
 #include "internal/Assertions.h"
 
 using namespace std;
-
-#if 0
-#define LOG_PLAYBACK_STATE_TRANSITION(node_name, old_state, new_state) \
-        printf("Scheduler: %s ⮕ %s (%s)\n", \
-        (schedulingStateName(old_state)), (schedulingStateName(new_state)), (node_name))
-#else
-#define LOG_PLAYBACK_STATE_TRANSITION(node_name, old_state, new_state)
-#endif
 
 
 namespace lab
@@ -151,7 +145,10 @@ bool AudioNodeScheduler::update(ContextRenderLock & r, int epoch_length, const c
                 // exactly on start, or late, get going straight away
                 _renderOffset = 0;
                 _renderLength = epoch_length;
-                LOG_PLAYBACK_STATE_TRANSITION(node_name, _playbackState, SchedulingState::FADE_IN);
+                LOG_TRACE("Scheduler: %s ⮕ %s (%s)",
+                          schedulingStateName(_playbackState),
+                          schedulingStateName(SchedulingState::FADE_IN),
+                          node_name);
                 _playbackState = SchedulingState::FADE_IN;
             }
             else if (_startWhen < _epoch + epoch_length)
@@ -159,7 +156,10 @@ bool AudioNodeScheduler::update(ContextRenderLock & r, int epoch_length, const c
                 // start falls within the frame
                 _renderOffset = static_cast<int>(_startWhen - _epoch);
                 _renderLength = epoch_length - _renderOffset;
-                LOG_PLAYBACK_STATE_TRANSITION(node_name, _playbackState, SchedulingState::FADE_IN);
+                LOG_TRACE("Scheduler: %s ⮕ %s (%s)",
+                          schedulingStateName(_playbackState),
+                          schedulingStateName(SchedulingState::FADE_IN),
+                          node_name);
                 _playbackState = SchedulingState::FADE_IN;
             }
 
@@ -172,7 +172,10 @@ bool AudioNodeScheduler::update(ContextRenderLock & r, int epoch_length, const c
         case SchedulingState::FADE_IN:
             // start time has been achieved, there'll be one quantum with fade in applied.
             _renderOffset = 0;
-            LOG_PLAYBACK_STATE_TRANSITION(node_name, _playbackState, SchedulingState::PLAYING);
+            LOG_TRACE("Scheduler: %s ⮕ %s (%s)",
+                      schedulingStateName(_playbackState),
+                      schedulingStateName(SchedulingState::PLAYING),
+                      node_name);
             _playbackState = SchedulingState::PLAYING;
             // fall through to PLAYING to allow render length to be adjusted if stop-start is less than one quantum length
 
@@ -187,7 +190,10 @@ bool AudioNodeScheduler::update(ContextRenderLock & r, int epoch_length, const c
                 // rendering a whole quantum would make an exact-boundary stop last one quantum too long,
                 // emitting audio at sample == stopWhen.)
                 _renderLength = 0;
-                LOG_PLAYBACK_STATE_TRANSITION(node_name, _playbackState, SchedulingState::STOPPING);
+                LOG_TRACE("Scheduler: %s ⮕ %s (%s)",
+                          schedulingStateName(_playbackState),
+                          schedulingStateName(SchedulingState::STOPPING),
+                          node_name);
                 _playbackState = SchedulingState::STOPPING;
             }
             else if (_stopWhen < _epoch + epoch_length)
@@ -195,7 +201,10 @@ bool AudioNodeScheduler::update(ContextRenderLock & r, int epoch_length, const c
                 // stop falls within the frame
                 _renderOffset = 0;
                 _renderLength = static_cast<int>(_stopWhen - _epoch);
-                LOG_PLAYBACK_STATE_TRANSITION(node_name, _playbackState, SchedulingState::STOPPING);
+                LOG_TRACE("Scheduler: %s ⮕ %s (%s)",
+                          schedulingStateName(_playbackState),
+                          schedulingStateName(SchedulingState::STOPPING),
+                          node_name);
                 _playbackState = SchedulingState::STOPPING;
             }
 
@@ -207,7 +216,10 @@ bool AudioNodeScheduler::update(ContextRenderLock & r, int epoch_length, const c
             {
                 // scheduled stop has occured, so make sure stop doesn't immediately trigger again
                 _stopWhen = std::numeric_limits<uint64_t>::max();
-                LOG_PLAYBACK_STATE_TRANSITION(node_name, _playbackState, SchedulingState::UNSCHEDULED);
+                LOG_TRACE("Scheduler: %s ⮕ %s (%s)",
+                          schedulingStateName(_playbackState),
+                          schedulingStateName(SchedulingState::UNSCHEDULED),
+                          node_name);
                 _playbackState = SchedulingState::UNSCHEDULED;
                 if (_onEnded)
                     r.context()->enqueueEvent(_onEnded);
@@ -619,7 +631,6 @@ void AudioNode::processIfNecessary(ContextRenderLock & r, int bufferSize)
         // damp out the last samples
         if (steps > 0)
         {
-            //printf("out: %d %d\n", damp_start, damp_end);
             for (auto& out : _self->m_outputs)
                 for (int i = 0; i < out->numberOfChannels(); ++i)
                 {
