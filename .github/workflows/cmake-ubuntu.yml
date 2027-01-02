@@ -70,4 +70,4 @@ jobs:
       run: |
         test -f install/include/LabSound/LabSound.h
         test -d install/lib
-        test -n "$(find install/lib -maxdepth 4 -name 'LabSound*' -print -quit)"
+        test -f install/lib/libLabSound.a
