@@ -7,7 +7,14 @@
 #define LABSOUND_EXAMPLE_BASE_APP_H
 
 #include "LabSound/LabSound.h"
+
+#if defined(LABSOUND_EXAMPLE_USE_MINIAUDIO)
+#include "LabSound/backends/AudioDevice_Miniaudio.h"
+#elif defined(LABSOUND_EXAMPLE_USE_RTAUDIO)
 #include "LabSound/backends/AudioDevice_RtAudio.h"
+#else
+#error "No LabSound example backend was selected by CMake"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -25,11 +32,20 @@
 
 using namespace lab;
 
+namespace lab
+{
+#if defined(LABSOUND_EXAMPLE_USE_MINIAUDIO)
+using ExampleAudioDevice = AudioDevice_Miniaudio;
+#else
+using ExampleAudioDevice = AudioDevice_RtAudio;
+#endif
+}
+
 // Returns input, output
 inline std::pair<AudioStreamConfig, AudioStreamConfig>
     GetDefaultAudioDeviceConfiguration(const bool with_input = true)
 {    
-    const std::vector<AudioDeviceInfo> audioDevices = lab::AudioDevice_RtAudio::MakeAudioDeviceList();
+    const std::vector<AudioDeviceInfo> audioDevices = lab::ExampleAudioDevice::MakeAudioDeviceList();
     AudioDeviceInfo defaultOutputInfo, defaultInputInfo;
     for (auto & info : audioDevices) {
         if (info.is_default_output)

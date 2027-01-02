@@ -3,7 +3,6 @@
 
 #include "ExamplesCommon.h"
 #include "LabSound/extended/Util.h"
-#include "LabSound/backends/AudioDevice_RtAudio.h"
 
 struct ex_devices : public labsound_example {
     ex_devices(std::shared_ptr<lab::AudioContext> context, bool with_input) : labsound_example(context, with_input) {}
@@ -12,7 +11,7 @@ struct ex_devices : public labsound_example {
     {
         printf("\nex_devices fetching device info\n--------------------------------\n\n");
         
-        const std::vector<AudioDeviceInfo> audioDevices = lab::AudioDevice_RtAudio::MakeAudioDeviceList();
+        const std::vector<AudioDeviceInfo> audioDevices = lab::ExampleAudioDevice::MakeAudioDeviceList();
         for (auto & info : audioDevices) {
             printf("Device %d: %s\n", info.index, info.identifier.c_str());
             printf("  input channels: %d\n", info.num_input_channels);

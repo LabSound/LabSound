@@ -10,6 +10,14 @@ set(CMAKE_CXX_STANDARD 14)
 
 set(proj LabSoundExample)
 
+if(LABSOUND_USE_MINIAUDIO)
+    target_compile_definitions(${proj} PRIVATE LABSOUND_EXAMPLE_USE_MINIAUDIO=1)
+elseif(LABSOUND_USE_RTAUDIO)
+    target_compile_definitions(${proj} PRIVATE LABSOUND_EXAMPLE_USE_RTAUDIO=1)
+else()
+    message(FATAL_ERROR "No LabSound example backend selected")
+endif()
+
 if(WIN32)
     if(MSVC)
         # Arch AVX is problematic for many users, so disable it until

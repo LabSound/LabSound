@@ -26,7 +26,7 @@ int main(int argc, char *argv[]) try
     auto config = GetDefaultAudioDeviceConfiguration(true);
     _inputConfig = config.first;
     _outputConfig = config.second;
-    std::shared_ptr<lab::AudioDevice_RtAudio> device(new lab::AudioDevice_RtAudio(_inputConfig, _outputConfig));
+    std::shared_ptr<lab::ExampleAudioDevice> device(new lab::ExampleAudioDevice(_inputConfig, _outputConfig));
     auto context = std::make_shared<lab::AudioContext>(false, true);
     auto destinationNode = std::make_shared<lab::AudioDestinationNode>(*context.get(), device);
     device->setDestinationNode(destinationNode);
