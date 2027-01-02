@@ -1179,9 +1179,22 @@ interposition/quarantine changes accounting) while metrics are still reported.
   one output/no inputs, must `start(when)`. `type` enum setting aligned with
   `PolyBLEPType` (Triangle default, Square, Rectangle, Sawtooth, Ramp,
   Modified_Triangle, Modified_Square, Half/Full Wave Rectified Sine,
-  Triangular Pulse, Trapezoid Fixed/Variable); frequency/amplitude params
-  (440 Hz / 1.0 defaults). Fixed the missing `Rectangle` entry in the enum name
-  table that shifted setting-name lookups after Square.
+  Triangular Pulse, Trapezoid Fixed/Variable, Sine); frequency/detune/amplitude
+  params (440 Hz / 0 cents / 1.0 defaults, detune range `[-4800, 4800]`).
+  Frequency and detune are sample-accurate AudioParams supporting
+  `setValueAtTime`/automation and audio-rate modulation (for example
+  oscillator -> gain -> `frequency`); amplitude is sample-accurate as well.
+  `polyblep_node_oracle_test` verifies all waveform laws (including the
+  band-limited-by-construction pure `SINE` type), static ±1200-cent detune
+  law, frequency/detune/amplitude `setValueAtTime` steps, an oscillator -> gain
+  -> frequency FM sideband ratio, delayed-start partial-quantum offset
+  rendering, alias reduction vs naive saw/square, and edge rates/frequencies.
+  Fixes: `PolyBLEPNode::processPolyBLEP` previously read `frequency()->value()`
+  once per quantum (ignoring timelines/connections), lacked `detune`, wrote at
+  double the start offset for delayed starts, and had no pure sine waveform.
+  Phase increments are clamped to `[0, 0.5]` (Nyquist) for finite, well-defined
+  behavior at extreme/modulated parameter values. Fixed the missing `Rectangle`
+  entry in the enum name table that shifted setting-name lookups after Square.
 - **SuperSaw (`SuperSaw_1_0`, `supersaw_node_smoke_test`)** — scheduled source,
   one output/no inputs, must `start(when)`. `sawCount` Integer setting (default
   1), frequency/detune params (440 Hz / 1). Internally mixes `sawCount` sawtooth

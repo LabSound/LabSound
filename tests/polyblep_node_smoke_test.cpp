@@ -7,8 +7,9 @@
 //    start(when). `type` is an enum setting whose names match PolyBLEPType
 //    (Triangle, Square, Rectangle, Sawtooth, Ramp, Modified_Triangle,
 //    Modified_Square, Half Wave Rectified Sine, Full Wave Rectified Sine,
-//    Triangular Pulse, Trapezoid Fixed, Trapezoid Variable). Frequency and
-//    amplitude are AudioParams with defaults 440 Hz and 1.0.
+//    Triangular Pulse, Trapezoid Fixed, Trapezoid Variable, Sine). Frequency,
+//    detune, and amplitude are AudioParams with defaults 440 Hz, 0 cents, and
+//    1.0.
 #include "support/NodeTestFixture.h"
 
 #include "LabSound/LabSound.h"
@@ -71,9 +72,12 @@ int main()
             fixture.expect(node->type() == PolyBLEPType::TRIANGLE,
                            "default waveform is Triangle");
             fixture.expect(fixture.findParam("frequency") != nullptr, "frequency param exists");
+            fixture.expect(fixture.findParam("detune") != nullptr, "detune param exists");
             fixture.expect(fixture.findParam("amplitude") != nullptr, "amplitude param exists");
             fixture.expect(std::fabs(fixture.findParam("frequency")->defaultValue() - 440.0f) < 1e-6,
                            "default frequency is 440 Hz");
+            fixture.expect(std::fabs(fixture.findParam("detune")->defaultValue()) < 1e-6,
+                           "default detune is 0 cents");
             fixture.expect(std::fabs(fixture.findParam("amplitude")->defaultValue() - 1.0f) < 1e-6,
                            "default amplitude is 1");
             fixture.expect(fixture.findSetting("type") != nullptr, "type setting exists");
@@ -145,6 +149,10 @@ int main()
                        "fixture sets Sawtooth setting");
         fixture.expect(node && node->type() == PolyBLEPType::SAWTOOTH,
                        "Sawtooth name maps to SAWTOOTH");
+        fixture.expect(fixture.setSettingEnum("type", "Sine"),
+                       "fixture sets Sine setting");
+        fixture.expect(node && node->type() == PolyBLEPType::SINE,
+                       "Sine name maps to SINE");
         fixture.render(512);
         fixture.expectCapturedFinite("polyblep setting render finite");
         fixture.expectCapturedAudible(1e-3, "polyblep setting render audible");

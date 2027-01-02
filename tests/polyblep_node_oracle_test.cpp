@@ -3,13 +3,17 @@
 // Independent oracle tests for PolyBLEPNode (PolyBLEP_1_0):
 //  - independent mathematical reference for all PolyBLEP waveform types
 //    (triangle/square/rectangle/saw/ramp/modified/rectified/pulse/trapezoid);
-//  - frequency/amplitude laws and edge frequencies/sample rates;
+//  - frequency/detune/amplitude laws, sample-accurate automation, audio-rate
+//    frequency modulation through a Gain chain, and edge frequencies/sample
+//    rates;
 //  - alias reduction vs naive saw/square references (existing FFT helpers);
-//  - start/stop/restart and bounded/no-NaN behavior.
+//  - delayed start offset handling, start/stop/restart and bounded/no-NaN
+//    behavior.
 #include "support/NodeTestFixture.h"
 #include "support/AudioQuality.h"
 
 #include "LabSound/LabSound.h"
+#include "LabSound/core/GainNode.h"
 #include "LabSound/extended/PolyBLEPNode.h"
 
 #include <algorithm>
@@ -195,6 +199,8 @@ double ReferencePolyBlep(PolyBLEPType type, double t, double dt, double amplitud
         y += scale * 2.0 * dt * (Blamp(t1, dt) - Blamp(t2, dt));
         return amplitude * y;
     }
+    case PolyBLEPType::SINE:
+        return amplitude * std::sin(kTau * t);
     default:
         return 0.0;
     }
@@ -252,19 +258,120 @@ public:
         osc.setType(type);
         osc.frequency()->setValue(frequency);
         osc.frequency()->resetSmoothedValue();
+        osc.detune()->setValue(detune);
+        osc.detune()->resetSmoothedValue();
         osc.amplitude()->setValue(amplitude);
         osc.amplitude()->resetSmoothedValue();
     }
     void scheduleScenario(AudioNode & node) override
     {
+        auto & osc = static_cast<PolyBLEPNode &>(node);
         if (autoStart)
-            static_cast<PolyBLEPNode &>(node).start(0.0f);
+            osc.start(startWhen);
+        if (frequencyStep)
+        {
+            osc.frequency()->setValueAtTime(frequency, 0.0f);
+            osc.frequency()->setValueAtTime(stepFrequency, stepTime);
+        }
+        if (detuneStep)
+        {
+            osc.detune()->setValueAtTime(detune, 0.0f);
+            osc.detune()->setValueAtTime(stepDetune, stepTime);
+        }
+        if (amplitudeStep)
+        {
+            osc.amplitude()->setValueAtTime(amplitude, 0.0f);
+            osc.amplitude()->setValueAtTime(stepAmplitude, stepTime);
+        }
     }
 
     PolyBLEPType type = PolyBLEPType::SAWTOOTH;
     float frequency = 440.0f;
+    float detune = 0.0f;
     float amplitude = 0.5f;
     bool autoStart = true;
+    bool frequencyStep = false;
+    float stepFrequency = 440.0f;
+    bool detuneStep = false;
+    float stepDetune = 1200.0f;
+    bool amplitudeStep = false;
+    float stepAmplitude = 0.25f;
+    float stepTime = 0.5f;
+    float startWhen = 0.0f;
+};
+
+double BesselJ0(double x)
+{
+    double sum = 0.0, term = 1.0;
+    for (int k = 0; k < 40; ++k)
+    {
+        if (k > 0)
+        {
+            const double t = x * 0.5 / double(k);
+            term *= -t * t;
+        }
+        sum += term;
+    }
+    return sum;
+}
+
+double BesselJ1(double x)
+{
+    double sum = 0.0;
+    double term = x * 0.5;
+    for (int k = 0; k < 40; ++k)
+    {
+        if (k > 0)
+        {
+            const double t = x * 0.5 / double(k);
+            term *= -t * t * double(k) / double(k + 1);
+        }
+        sum += term;
+    }
+    return sum;
+}
+
+class PolyBlepLfoFixture : public NodeTestFixture
+{
+public:
+    const char * nodeTypeId() const override { return "PolyBLEP"; }
+
+    void pinDefaults(AudioNode & node) override
+    {
+        auto & car = static_cast<PolyBLEPNode &>(node);
+        car.setType(PolyBLEPType::SINE);
+        car.frequency()->setValue(fc);
+        car.frequency()->resetSmoothedValue();
+        car.amplitude()->setValue(0.5f);
+        car.amplitude()->resetSmoothedValue();
+        car.start(0.0f);
+
+        lfo = std::make_shared<OscillatorNode>(context());
+        lfo->setType(SINE);
+        lfo->frequency()->setValue(fm);
+        lfo->frequency()->resetSmoothedValue();
+        lfo->amplitude()->setValue(1.0f);
+        lfo->amplitude()->resetSmoothedValue();
+        lfo->start(0.0f);
+
+        gain = std::make_shared<GainNode>(context());
+        gain->gain()->setValue(deviation);
+        gain->gain()->resetSmoothedValue();
+        connect(lfo, gain, 0, 0);
+        context().connectParam(car.frequency(), gain, 0);
+    }
+
+    void teardownGraph() override
+    {
+        gain.reset();
+        lfo.reset();
+    }
+
+    float fc = 480.0f * 48000.0f / 16384.0f;
+    float fm = 32.0f * 48000.0f / 16384.0f;
+    float deviation = 32.0f * 0.5f * 48000.0f / 16384.0f;
+    std::shared_ptr<OscillatorNode> lfo;
+    std::shared_ptr<GainNode> gain;
 };
 
 } // namespace
@@ -326,6 +433,121 @@ int main()
         zero.expectCapturedSilent(1e-7, "zero amplitude is silent");
         zero.tearDown();
         totalFailures += zero.failures();
+    }
+
+    // Static detune law: +1200 cents doubles frequency, -1200 halves it.
+    for (float cents : {1200.0f, -1200.0f})
+    {
+        PolyBlepOracleFixture fixture;
+        fixture.type = PolyBLEPType::SINE;
+        fixture.frequency = 440.0f;
+        fixture.detune = cents;
+        fixture.amplitude = 0.5f;
+        const std::string label = "detune " + std::to_string(int(cents));
+        fixture.expect(fixture.setUp(), label + " sets up");
+        fixture.render(1024);
+        fixture.expectCapturedFinite(label + " finite");
+        const double expectedHz = 440.0 * std::pow(2.0, double(cents) / 1200.0);
+        const std::vector<float> ref =
+            ReferenceWaveform(PolyBLEPType::SINE, expectedHz, 0.5, 1024, 48000.0);
+        const float * got = fixture.captured().channelData(0);
+        double maxErr = 0.0;
+        for (int n = 0; n < 1024 && got; ++n)
+            maxErr = std::max(maxErr, std::fabs(double(got[n]) - double(ref[static_cast<size_t>(n)])));
+        fixture.expect(maxErr < 2e-5,
+                       label + " matches detuned sine reference (err=" +
+                           std::to_string(maxErr) + ")");
+        fixture.tearDown();
+        totalFailures += fixture.failures();
+    }
+
+    // Sample-accurate frequency, detune, and amplitude AudioParam automation
+    // (setValueAtTime) update within the render timeline rather than only once
+    // per quantum.
+    {
+        const int totalFrames = 32768;
+        const int beforeStart = 4096;
+        const int afterStart = 24576;
+        const int windowFrames = 8192;
+        struct StepCase
+        {
+            bool frequencyStep;
+            bool detuneStep;
+            bool amplitudeStep;
+            const char * name;
+            double beforeHz;
+            double afterHz;
+            double beforeAmp;
+            double afterAmp;
+        };
+        const StepCase cases[] = {
+            {true, false, false, "frequency setValueAtTime", 220.0, 440.0, 0.5, 0.5},
+            {false, true, false, "detune setValueAtTime", 220.0, 440.0, 0.5, 0.5},
+            {false, false, true, "amplitude setValueAtTime", 1000.0, 1000.0, 0.5, 0.25},
+        };
+        for (const StepCase & c : cases)
+        {
+            PolyBlepOracleFixture fixture;
+            fixture.type = PolyBLEPType::SINE;
+            fixture.frequency = c.frequencyStep ? 220.0f : float(c.beforeHz);
+            fixture.detune = 0.0f;
+            fixture.amplitude = float(c.beforeAmp);
+            fixture.frequencyStep = c.frequencyStep;
+            fixture.stepFrequency = float(c.afterHz);
+            fixture.detuneStep = c.detuneStep;
+            fixture.stepDetune = 1200.0f;
+            fixture.amplitudeStep = c.amplitudeStep;
+            fixture.stepAmplitude = float(c.afterAmp);
+            fixture.stepTime = 0.5f;
+            const std::string label = c.name;
+            fixture.expect(fixture.setUp(), label + " sets up");
+            fixture.render(totalFrames);
+            fixture.expectCapturedFinite(label + " finite");
+            const float * data = fixture.captured().channelData(0);
+            const ToneMeasurement before =
+                MeasureTone(data + beforeStart, windowFrames, 48000, windowFrames);
+            const ToneMeasurement after =
+                MeasureTone(data + afterStart, windowFrames, 48000, windowFrames);
+            fixture.expect(CheckToneFrequency(before, c.beforeHz).passed,
+                           label + " pre-step frequency " + std::to_string(c.beforeHz) +
+                               " (got " + std::to_string(before.frequencyHz) + ")");
+            fixture.expect(CheckToneFrequency(after, c.afterHz).passed,
+                           label + " post-step frequency " + std::to_string(c.afterHz) +
+                               " (got " + std::to_string(after.frequencyHz) + ")");
+            fixture.expect(CheckToneAmplitude(before, c.beforeAmp).passed,
+                           label + " pre-step amplitude " + std::to_string(c.beforeAmp));
+            fixture.expect(CheckToneAmplitude(after, c.afterAmp).passed,
+                           label + " post-step amplitude " + std::to_string(c.afterAmp));
+            fixture.tearDown();
+            totalFailures += fixture.failures();
+        }
+    }
+
+    // Audio-rate frequency modulation through a Gain chain matches Bessel
+    // sideband expectations (the issue #195 oscillator -> gain -> param path).
+    {
+        const int fftSize = 16384;
+        PolyBlepLfoFixture fixture;
+        fixture.expect(fixture.setUp(), "polyblep LFO FM fixture sets up");
+        fixture.render(fftSize);
+        fixture.expectCapturedFinite("polyblep LFO FM finite");
+        const Spectrum spectrum =
+            ComputeSpectrum(fixture.captured().channelData(0), fftSize, 48000,
+                            fftSize, WindowType::Hann);
+        const double fc = double(fixture.fc);
+        const double fm = double(fixture.fm);
+        const double beta = double(fixture.deviation) / fm;
+        const double expectedRatio =
+            20.0 * std::log10(std::fabs(BesselJ1(beta) / BesselJ0(beta)));
+        const double carDb = SpectrumMagnitudeDbAtHz(spectrum, fc);
+        const double upDb = SpectrumMagnitudeDbAtHz(spectrum, fc + fm);
+        const double downDb = SpectrumMagnitudeDbAtHz(spectrum, fc - fm);
+        fixture.expect(std::fabs((upDb - carDb) - expectedRatio) < 3.0,
+                       "polyblep FM upper sideband matches Bessel J1/J0 ratio");
+        fixture.expect(std::fabs((downDb - carDb) - expectedRatio) < 3.0,
+                       "polyblep FM lower sideband matches Bessel J1/J0 ratio");
+        fixture.tearDown();
+        totalFailures += fixture.failures();
     }
 
     // Aliasing reduction: PolyBLEP saw/square alias peak versus naive saw/square.
@@ -405,6 +627,32 @@ int main()
             fixture.tearDown();
             totalFailures += fixture.failures();
         }
+    }
+
+    // Delayed start keeps pre-start silence and processes the partial first
+    // quantum at the correct offset.
+    {
+        PolyBlepOracleFixture delayed;
+        delayed.type = PolyBLEPType::SINE;
+        delayed.frequency = 440.0f;
+        delayed.amplitude = 0.5f;
+        delayed.startWhen = 0.05f;  // frame 2400 at 48 kHz
+        delayed.expect(delayed.setUp(), "polyblep delayed-start fixture sets up");
+        delayed.render(4800);
+        delayed.expectCapturedFinite("polyblep delayed-start finite");
+        const float * data = delayed.captured().channelData(0);
+        double prePeak = 0.0;
+        double postPeak = 0.0;
+        for (int i = 0; i < 2300 && data; ++i)
+            prePeak = std::max(prePeak, double(std::fabs(data[i])));
+        for (int i = 2500; i < 4800 && data; ++i)
+            postPeak = std::max(postPeak, double(std::fabs(data[i])));
+        delayed.expect(prePeak < 1e-7,
+                       "polyblep delayed start silent before scheduled start");
+        delayed.expect(postPeak > 0.2,
+                       "polyblep delayed start audible after scheduled start");
+        delayed.tearDown();
+        totalFailures += delayed.failures();
     }
 
     // Start/stop/restart silence and recovery.

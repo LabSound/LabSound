@@ -17,6 +17,7 @@
 #include "internal/AudioUtilities.h"
 
 #include <algorithm>
+#include <cmath>
 
 using namespace lab;
 
@@ -77,6 +78,11 @@ class lab::PolyBlepImpl
         y += LAB_TAU * freqInSecondsPerSample * blamp(_t, freqInSecondsPerSample);
 
         return amplitude * y;
+    }
+
+    double sine() const
+    {
+        return amplitude * std::sin(LAB_TAU * t);
     }
 
     double tri() const
@@ -316,8 +322,6 @@ class lab::PolyBlepImpl
     double pulseWidth;  // [0.0..1.0]
     double t {0.0};  // The current phase [0.0..1.0) of the oscillator.
 
-    void setFrequencyInSecondsPerSample(double time) { freqInSecondsPerSample = time; }
-
 public:
 
     PolyBlepImpl(double sampleRate_) : sampleRate(sampleRate_)
@@ -345,6 +349,7 @@ public:
             case PolyBLEPType::TRIANGULAR_PULSE: return trip();
             case PolyBLEPType::TRAPEZOID_FIXED: return trap();
             case PolyBLEPType::TRAPEZOID_VARIABLE: return trap2();
+            case PolyBLEPType::SINE: return sine();
             default: return 0.0;
         }
     }
@@ -369,6 +374,7 @@ public:
         else t += 1.0 - bitwise_or_zero(t);
     }
 
+    void setFrequencyInSecondsPerSample(double time) { freqInSecondsPerSample = time; }
     void setFrequency(const double freqInHz) { setFrequencyInSecondsPerSample(freqInHz / sampleRate); }
     void setPulseWidth(const double pw) { pulseWidth = pw; }
     void setWaveform(const PolyBLEPType waveform) { type = waveform; }
@@ -380,11 +386,12 @@ public:
 
 static char const * const s_polyblep_types[] = {
     "Triangle", "Square", "Rectangle", "Sawtooth", "Ramp", "Modified_Triangle", "Modified_Square", "Half Wave Rectified Sine",
-    "Full Wave Rectified Sine", "Triangular Pulse", "Trapezoid Fixed", "Trapezoid Variable",
+    "Full Wave Rectified Sine", "Triangular Pulse", "Trapezoid Fixed", "Trapezoid Variable", "Sine",
     nullptr};
 
 static AudioParamDescriptor s_pbParams[] = {
     {"frequency",  "FREQ", 440, 0, 100000},
+    {"detune",     "DTUN",   0, -4800, 4800},
     {"amplitude",  "AMPL",   1, 0, 100000}, nullptr };
 static AudioSettingDescriptor s_pbSettings[] = {{"type", "TYPE", SettingType::Enum, s_polyblep_types}, nullptr};
 
@@ -399,6 +406,7 @@ PolyBLEPNode::PolyBLEPNode(AudioContext & ac)
 {
     m_type = setting("type");
     m_frequency = param("frequency");
+    m_detune = param("detune");
     m_amplitude = param("amplitude");
 
     m_type->setValueChanged([this]() { 
@@ -428,49 +436,96 @@ void PolyBLEPNode::setType(PolyBLEPType type)
 void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int offset, int count)
 {
     AudioBus * outputBus = output(0)->bus(r);
-    if (!r.context() || !isInitialized() || !outputBus->numberOfChannels())
+    if (!outputBus || !r.context() || !isInitialized() || !outputBus->numberOfChannels())
     {
-        outputBus->zero();
+        if (outputBus)
+            outputBus->zero();
         return;
     }
 
     const float sample_rate = r.context()->sampleRate();
     polyblep->setSampleRate(sample_rate);
 
-    int nonSilentFramesToProcess = count;
-
-    if (!nonSilentFramesToProcess)
+    if (count <= 0)
     {
         outputBus->zero();
         return;
     }
 
-    if (bufferSize > m_amplitudeValues.size()) m_amplitudeValues.allocate(bufferSize);
+    const int quantumFrameOffset = offset;
+    const int endFrame = offset + count;
+    const int neededFrames = std::max(bufferSize, endFrame);
 
-    // fetch the amplitudes
+    if (neededFrames > m_phaseIncrements.size()) m_phaseIncrements.allocate(neededFrames);
+    if (neededFrames > m_detuneValues.size()) m_detuneValues.allocate(neededFrames);
+    if (neededFrames > m_amplitudeValues.size()) m_amplitudeValues.allocate(neededFrames);
+
+    // Frequency (Hz) with optional sample-accurate automation/modulation.
+    float * phaseIncrements = m_phaseIncrements.data();
+    if (m_frequency->hasSampleAccurateValues())
+    {
+        m_frequency->calculateSampleAccurateValues(r, phaseIncrements, endFrame);
+    }
+    else
+    {
+        m_frequency->smooth(r);
+        const float frequency = m_frequency->smoothedValue();
+        for (int i = quantumFrameOffset; i < endFrame; ++i)
+            phaseIncrements[i] = frequency;
+    }
+
+    // Detune in cents: frequency * 2^(detune / 1200).
+    float * detuneValues = m_detuneValues.data();
+    if (m_detune->hasSampleAccurateValues())
+    {
+        m_detune->calculateSampleAccurateValues(r, detuneValues, endFrame);
+    }
+    else
+    {
+        m_detune->smooth(r);
+        const float detune = m_detune->smoothedValue();
+        for (int i = quantumFrameOffset; i < endFrame; ++i)
+            detuneValues[i] = detune;
+    }
+
+    // Amplitude with optional sample-accurate automation/modulation.
     float * amplitudes = m_amplitudeValues.data();
     if (m_amplitude->hasSampleAccurateValues())
     {
-        m_amplitude->calculateSampleAccurateValues(r, amplitudes, bufferSize);
+        m_amplitude->calculateSampleAccurateValues(r, amplitudes, endFrame);
+        for (int i = quantumFrameOffset; i < endFrame; ++i)
+            if (!std::isfinite(amplitudes[i]))
+                amplitudes[i] = 0.0f;
     }
     else
     {
         m_amplitude->smooth(r);
-        float amp = m_amplitude->smoothedValue();
-        for (int i = 0; i < bufferSize; ++i) amplitudes[i] = amp;
+        const float amp = m_amplitude->smoothedValue();
+        const float safeAmp = std::isfinite(amp) ? amp : 0.0f;
+        for (int i = quantumFrameOffset; i < endFrame; ++i)
+            amplitudes[i] = safeAmp;
     }
 
-    // calculate and write the wave
-    float* destination = outputBus->channel(0)->mutableData() + offset;
-
-    /// @fixme these values should be per sample, not per quantum
-    /// -or- they should be settings if they don't vary per sample
-    polyblep->setFrequency(m_frequency->value());
+    // Calculate and write the active frames; frames outside [offset, offset + count)
+    // are zeroed by AudioNode's scheduling preamble.
+    float * destination = outputBus->channel(0)->mutableData();
     polyblep->setWaveform(static_cast<PolyBLEPType>(m_type->valueUint32()));
 
-    for (int i = offset; i < offset + nonSilentFramesToProcess; ++i)
+    for (int i = quantumFrameOffset; i < endFrame; ++i)
     {
-        destination[i] = (amplitudes[i] * static_cast<float>(polyblep->getPhaseAndIncrement()));
+        const double hz = static_cast<double>(phaseIncrements[i]);
+        const double detune = static_cast<double>(detuneValues[i]);
+        double increment = 0.0;
+        if (std::isfinite(hz) && hz > 0.0 && sample_rate > 0.0f)
+        {
+            const double detunedHz = std::isfinite(detune)
+                                         ? hz * std::pow(2.0, detune / 1200.0)
+                                         : 0.0;
+            if (std::isfinite(detunedHz) && detunedHz > 0.0)
+                increment = std::min(detunedHz / static_cast<double>(sample_rate), 0.5);
+        }
+        polyblep->setFrequencyInSecondsPerSample(increment);
+        destination[i] = amplitudes[i] * static_cast<float>(polyblep->getPhaseAndIncrement());
     }
 
     outputBus->clearSilentFlag();
