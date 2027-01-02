@@ -35,7 +35,11 @@ public:
     // Called from context's audio thread.
     AudioBus * pull(ContextRenderLock &, AudioBus * inPlaceBus, int bufferSize);
 
-    // bus() will contain the rendered audio after pull() is called for each rendering time quantum.
+    // bus() returns the active render bus during/after a pull: the caller's
+    // in-place bus when the current connection/layout allows in-place
+    // processing, otherwise the output's internal bus. A channel-count change
+    // invalidates the in-place bus so callers re-fetching bus() get the
+    // resized internal bus. bus() must only be used during the render quantum.
     AudioBus * bus(ContextRenderLock &) const;
 
     // renderingFanOutCount() is the number of AudioNodeInputs that we're connected to during rendering.

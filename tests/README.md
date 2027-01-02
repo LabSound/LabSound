@@ -613,8 +613,12 @@ These tests pin previously fixed upstream/workaround defects:
   playback at rates 0.5/1.5 from a non-zero offset without truncation/erasing
   overlapping instances, mono default channel width so connecting silent
   sources does not change panner mix level, stereo source broadening on the
-  first quantum (direct and through gain), and post-context-destruction
-  scheduling no-ops with the `AudioContextInterface` weak guard retained.
+  first quantum (direct and through gain), a six-channel source widening from
+  the mono descriptor (invalidating an initial in-place bus and preserving all
+  channels through `ChannelSplitter`/`ChannelMerger` swap routing; plumbing
+  regression only, not a broader multichannel support claim), and
+  post-context-destruction scheduling no-ops with the
+  `AudioContextInterface` weak guard retained.
   `clearSchedules()` preserves a pending `setBus` operation while still
   cancelling pending starts, and one-shot clip completion transitions the
   scheduler out of playing (`FINISHING`), dispatches `onEnded` exactly once,

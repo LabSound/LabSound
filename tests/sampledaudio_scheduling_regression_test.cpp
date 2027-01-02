@@ -11,6 +11,9 @@
 //  - the descriptor starts mono so connecting a silent source cannot change a
 //    panner's mono/stereo law (no level jump), while stereo source buses widen
 //    the output on the first quantum (direct and through a gain);
+//  - a 6-channel source bus widens the SampledAudio output from the mono
+//    descriptor (including invalidating an in-place render bus) and preserves
+//    all six channels through ChannelSplitter/ChannelMerger swapping;
 //  - start/schedule/stop after the owning AudioContext has been destroyed do
 //    not touch freed context state (weak AudioContextInterface guard retained);
 //  - clearSchedules preserves pending bus assignment while clearing pending
@@ -20,6 +23,7 @@
 
 #include "LabSound/LabSound.h"
 #include "LabSound/core/ChannelMergerNode.h"
+#include "LabSound/core/ChannelSplitterNode.h"
 #include "LabSound/core/ConstantSourceNode.h"
 #include "LabSound/core/GainNode.h"
 #include "LabSound/core/SampledAudioNode.h"
@@ -137,6 +141,62 @@ public:
     double stopWhen = 0.0;
     float playbackRate = 1.0f;
     std::shared_ptr<AudioBus> bus;
+};
+
+class MultiChannelBusFixture : public NodeTestFixture
+{
+public:
+    explicit MultiChannelBusFixture(const NodeFixtureConfig & config,
+                                    bool swapThroughSplitterMerger)
+        : NodeTestFixture(config)
+        , swap(swapThroughSplitterMerger)
+    {
+    }
+
+    const char * nodeTypeId() const override { return "SampledAudio"; }
+
+    void pinDefaults(AudioNode & node) override
+    {
+        std::vector<std::vector<float>> channels;
+        for (int c = 0; c < 6; ++c)
+            channels.emplace_back(256, 0.1f * static_cast<float>(c + 1));
+        bus = MakeBus(channels);
+        static_cast<SampledAudioNode &>(node).setBus(bus);
+    }
+
+    void scheduleScenario(AudioNode & node) override
+    {
+        static_cast<SampledAudioNode &>(node).start(0.0);
+    }
+
+    void buildDefaultWiring(AudioNode & node) override
+    {
+        if (!swap)
+        {
+            NodeTestFixture::buildDefaultWiring(node);
+            return;
+        }
+
+        splitter = std::make_shared<ChannelSplitterNode>(context(), 6);
+        merger = std::make_shared<ChannelMergerNode>(context(), 6);
+        merger->setOutputChannelCount(6);
+        connect(nodePtr(), splitter, 0, 0);
+        for (int c = 0; c < 6; ++c)
+            connect(splitter, merger, 5 - c, c);
+        connect(merger, destination(), 0, 0);
+    }
+
+    void teardownGraph() override
+    {
+        splitter.reset();
+        merger.reset();
+        bus.reset();
+    }
+
+    bool swap = false;
+    std::shared_ptr<AudioBus> bus;
+    std::shared_ptr<ChannelSplitterNode> splitter;
+    std::shared_ptr<ChannelMergerNode> merger;
 };
 
 class StereoBusFixture : public NodeTestFixture
@@ -672,6 +732,70 @@ int main()
                                            "stereo through gain right first quantum");
         throughGain.tearDown();
         totalFailures += throughGain.failures();
+    }
+
+    // Six-channel SampledAudio source widens from the mono descriptor.
+    // First into a mono destination, so the output initially had a matching
+    // in-place destination bus; setNumberOfChannels(6) must invalidate that
+    // in-place bus and render all six channels instead of the stale bus
+    // (issue #186). Then route six channels through Splitter -> swapped
+    // Merger -> six-channel destination and verify each channel survives.
+    {
+        NodeFixtureConfig monoConfig;
+        monoConfig.sampleRate = kRate;
+        monoConfig.outputChannels = 1;
+        MultiChannelBusFixture monoFixture(monoConfig, false);
+        monoFixture.expect(monoFixture.setUp(),
+                           "six-channel mono-destination fixture sets up");
+        monoFixture.render(256);
+        monoFixture.expectCapturedFrames(256, "six-channel mono-destination frames");
+        monoFixture.expect(monoFixture.captured().channelCount() == 1,
+                           "six-channel source renders through mono destination");
+        monoFixture.expectCapturedFinite("six-channel mono-destination finite");
+        monoFixture.expect(monoFixture.capturedPeak(0) > 1e-3,
+                           "six-channel mono-destination is audible");
+        auto * monoNode = monoFixture.nodeAs<SampledAudioNode>();
+        monoFixture.expect(monoNode && monoNode->output(0)->numberOfChannels() == 6,
+                           "SampledAudio output settles at six channels");
+        {
+            ContextRenderLock lock(&monoFixture.context(), "six-channel bus check");
+            AudioBus * activeBus = monoNode ? monoNode->output(0)->bus(lock) : nullptr;
+            monoFixture.expect(activeBus && activeBus->numberOfChannels() == 6,
+                               "active output bus is six channels after widening");
+        }
+        monoFixture.tearDown();
+        totalFailures += monoFixture.failures();
+
+        NodeFixtureConfig sixConfig;
+        sixConfig.sampleRate = kRate;
+        sixConfig.outputChannels = 6;
+        MultiChannelBusFixture sixFixture(sixConfig, true);
+        sixFixture.expect(sixFixture.setUp(),
+                          "six-channel splitter/merger fixture sets up");
+        sixFixture.render(128);
+        sixFixture.expectCapturedFrames(128, "six-channel swapped frames");
+        sixFixture.expect(sixFixture.captured().channelCount() == 6,
+                          "six-channel swapped capture has six channels");
+        sixFixture.expectCapturedFinite("six-channel swapped finite");
+        const CapturedAudio & swapped = sixFixture.captured();
+        for (int c = 0; c < 6; ++c)
+        {
+            const float expected = 0.1f * static_cast<float>(6 - c);
+            bool channelMatches = true;
+            for (int i = 0; i < swapped.frames; ++i)
+            {
+                if (std::fabs(swapped.sample(c, i) - expected) > 1e-5f)
+                {
+                    channelMatches = false;
+                    break;
+                }
+            }
+            sixFixture.expect(channelMatches,
+                              "splitter/merger swapped channel " + std::to_string(c) +
+                                  " matches source channel " + std::to_string(5 - c));
+        }
+        sixFixture.tearDown();
+        totalFailures += sixFixture.failures();
     }
 
     // Context-shutdown safety: the weak AudioContextInterface guard is kept,
