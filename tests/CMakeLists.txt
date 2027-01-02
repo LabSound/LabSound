@@ -150,6 +150,11 @@ labsound_add_test(
         "LABSOUND_TEST_CODEC_DIR=\"${LABSOUND_ROOT}/tests/assets\"")
 
 labsound_add_test(
+    NAME sampledaudio_scheduling_regression_test
+    SOURCES sampledaudio_scheduling_regression_test.cpp
+    LABELS rigor regression node sampledaudio)
+
+labsound_add_test(
     NAME diode_node_regression_test
     SOURCES diode_node_regression_test.cpp
     LABELS rigor regression node diode)

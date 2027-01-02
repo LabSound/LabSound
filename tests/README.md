@@ -573,6 +573,21 @@ These tests pin previously fixed upstream/workaround defects:
   `DynamicsCompressor::process` sizes its channel arrays to the common
   source/destination channel count and zeroes any extra destination channels
   instead of indexing out of bounds.
+- **SampledAudio exact scheduling/resampling/channel width
+  (`sampledaudio_scheduling_regression_test`, labels
+  `rigor;regression;node;sampledaudio`)** — exact sample starts for `start()`
+  (absolute context time, including after 10 minutes with double-precision
+  times) and relative `schedule()` (including starts in the past), two starts
+  in one quantum, mid-quantum `stop()` masking, partial-quantum resampler
+  playback at rates 0.5/1.5 from a non-zero offset without truncation/erasing
+  overlapping instances, mono default channel width so connecting silent
+  sources does not change panner mix level, stereo source broadening on the
+  first quantum (direct and through gain), and post-context-destruction
+  scheduling no-ops with the `AudioContextInterface` weak guard retained.
+  Fixes: absolute frame-based start tracking with `double` start/stop/schedule
+  signatures, resampler `output_frames`/increment handling and no remainder
+  zeroing, `AudioNodeOutput::setNumberOfChannels` in-place bus invalidation
+  (already fixed earlier), and SampledAudio descriptor `initialChannelCount=1`.
 - **AudioNodeOutput scratch/render buses (`nodeoutput_scratch_regression_test`,
   labels `rigor;regression;nodeoutput`)** — consecutive offline destination
   renders with a reused destination bus, alternating stack buses, and a
