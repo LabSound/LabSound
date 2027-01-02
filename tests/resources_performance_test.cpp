@@ -639,7 +639,7 @@ void WritePcm16Wav(const std::string & path, int frames, int channels,
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     PerfReport report;
     const double scale = TimingScale();
 

@@ -356,7 +356,7 @@ int sp_conv_init(sp_data * sp, sp_conv * p, sp_ftbl * ft, SPFLOAT iPartLen)
     p->partSize = (int) lrintf(p->iPartLen);
     if (p->partSize < 4 || (p->partSize & (p->partSize - 1)) != 0)
     {
-        LOG_ERROR("Convolver: invalid partition size %d", p->partSize);
+        LAB_LOG_ERROR("Convolver: invalid partition size %d", p->partSize);
         return SP_NOT_OK;
     }
 
@@ -372,7 +372,7 @@ int sp_conv_init(sp_data * sp, sp_conv * p, sp_ftbl * ft, SPFLOAT iPartLen)
 
     if (n <= 0)
     {
-        LOG_ERROR("Convolver: impulse length produces no samples");
+        LAB_LOG_ERROR("Convolver: impulse length produces no samples");
         return SP_NOT_OK;
     }
 

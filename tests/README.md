@@ -304,14 +304,17 @@ required):
   `FFTFrame::cleanup()` under `USE_ACCELERATE_FFT`. Do not destroy a context
   concurrently with other FFT-using contexts, or while another context may be
   using FFT nodes; non-FFT graphs are unaffected.
-- **Concurrent default logging.** The process-global `LabSoundLog` state is not
+- **Concurrent default logging.** The process-global `lab::LabSoundLog` state is not
   locked unless a lock callback is installed; install one or quiet logging
-  (`log_set_quiet(1)`) in multithreaded tests/apps. Timestamp conversion is
+  (`lab::log_set_quiet(1)`) in multithreaded tests/apps. Timestamp conversion is
   thread-safe (`localtime_r`/`localtime_s`) and quiet logging with no file/write
   sink returns before formatting, but logger configuration/lock setup still
-  requires external synchronization. Library code routes diagnostics through
-  `LOG_*`/`LabSoundLog` (no direct stdout/iostream writes); scheduler state
-  transitions are `LOG_TRACE` and are suppressed by `log_set_level`/quiet.
+  requires external synchronization. The logger API lives in `lab::` and the
+  macros use the global `LAB_LOG_` prefix; the default level is `WARN`
+  (`lab::LOGLEVEL_WARN`). Library code routes diagnostics through
+  `LAB_LOG_*`/`lab::LabSoundLog` (no direct stdout/iostream writes); scheduler
+  state transitions are `LAB_LOG_TRACE` and are suppressed by
+  `lab::log_set_level`/quiet.
 
 ### Sanitizer build configurations and waiver policy
 
@@ -1200,15 +1203,17 @@ interposition/quarantine changes accounting) while metrics are still reported.
   settings; fixture `setParam` rejects non-finite values and enum/uint setting
   helpers reject invalid enum indices with diagnostics.
 - **Logging (`logging_smoke_test`, `logging_policy_test`)** —
-  `logging_smoke_test` verifies that all `LOG_*` levels reach the
-  `log_set_write` callback with level/message fidelity, level filtering,
-  `LabSoundAssertLog` routing, registry registration diagnostics, and
+  `logging_smoke_test` verifies the `lab::` logger API and `LAB_LOG_*` macros:
+  the default `WARN` level, all six levels reaching the
+  `lab::log_set_write` callback with level/message fidelity, level filtering,
+  `lab::LabSoundAssertLog` routing, registry registration diagnostics, and
   scheduler state transitions. `logging_policy_test` is a source-policy guard
   that rejects direct `printf`/`fprintf`/`puts`/`putchar`/`std::cout`/
-  `std::cerr`/`std::clog`/`ASN_PRINT` use in LabSound `src/` and `include/`
-  (excluding the logger backend and vendored RtAudio); library diagnostics
-  must use `LOG_TRACE`/`LOG_DEBUG`/`LOG_INFO`/`LOG_WARN`/`LOG_ERROR`/
-  `LOG_FATAL` or `LabSoundLog`.
+  `std::cerr`/`std::clog`/`ASN_PRINT` and unprefixed legacy `LOG_*` macros in
+  LabSound `src/` and `include/` (excluding the logger backend and vendored
+  RtAudio); library diagnostics must use
+  `LAB_LOG_TRACE`/`LAB_LOG_DEBUG`/`LAB_LOG_INFO`/`LAB_LOG_WARN`/
+  `LAB_LOG_ERROR`/`LAB_LOG_FATAL` or `lab::LabSoundLog`.
 - **Node wiring inventory (`node_wiring_smoke_test`)** — table-driven smoke
   over the 17 stable v1 node types: resolves registry name/descriptor,
   constructs the node (fixture destination for `AudioDestination`), checks

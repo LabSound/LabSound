@@ -103,7 +103,7 @@ bool AllSamplesNear(const CapturedAudio & audio, int channel, double expected,
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
 
     // Descriptor metadata: negative gain is a documented, supported range.

@@ -56,7 +56,7 @@ AudioDevice_RtAudio::MakeAudioDeviceList()
         throw std::runtime_error("no rtaudio devices available!");
 
     const auto api_enum = g_rtaudio_ctx->getCurrentApi();
-    LOG_INFO("using rtaudio api %s", rt_audio_apis[static_cast<int>(api_enum)].c_str());
+    LAB_LOG_INFO("using rtaudio api %s", rt_audio_apis[static_cast<int>(api_enum)].c_str());
 
     auto to_flt_vec = [](const std::vector<unsigned int> & vec) {
         std::vector<float> result;
@@ -85,7 +85,7 @@ AudioDevice_RtAudio::MakeAudioDeviceList()
         }
         else
         {
-            LOG_ERROR("probing failed %s", info.name.c_str());
+            LAB_LOG_ERROR("probing failed %s", info.name.c_str());
         }
     }
 
@@ -108,7 +108,7 @@ void AudioDevice_RtAudio::createContext()
     
     if (g_rtaudio_ctx->getDeviceCount() < 1)
     {
-        LOG_ERROR("no audio devices available");
+        LAB_LOG_ERROR("no audio devices available");
     }
     
     // Ensure that input and output sample rates match
@@ -125,16 +125,16 @@ void AudioDevice_RtAudio::createContext()
     RtAudio::StreamParameters outputParams;
     outputParams.deviceId = _outConfig.device_index;
     outputParams.nChannels = _outConfig.desired_channels;
-    LOG_INFO("using output device idx: %i", _outConfig.device_index);
+    LAB_LOG_INFO("using output device idx: %i", _outConfig.device_index);
     if (_outConfig.device_index >= 0)
-        LOG_INFO("using output device name: %s", g_rtaudio_ctx->getDeviceInfo(outputParams.deviceId).name.c_str());
+        LAB_LOG_INFO("using output device name: %s", g_rtaudio_ctx->getDeviceInfo(outputParams.deviceId).name.c_str());
 
     RtAudio::StreamParameters inputParams;
     inputParams.deviceId = _inConfig.device_index;
     inputParams.nChannels = _inConfig.desired_channels;
-    LOG_INFO("using input device idx: %i", _inConfig.device_index);
+    LAB_LOG_INFO("using input device idx: %i", _inConfig.device_index);
     if (_inConfig.device_index >= 0)
-        LOG_INFO("using input device name: %s", g_rtaudio_ctx->getDeviceInfo(inputParams.deviceId).name.c_str());
+        LAB_LOG_INFO("using input device name: %s", g_rtaudio_ctx->getDeviceInfo(inputParams.deviceId).name.c_str());
 
     authoritativeDeviceSampleRateAtRuntime = _outConfig.desired_samplerate;
 
@@ -153,7 +153,7 @@ void AudioDevice_RtAudio::createContext()
             inputParams.nChannels = (inDeviceInfo.inputChannels < _inConfig.desired_channels) ?
                 inDeviceInfo.inputChannels : _inConfig.desired_channels;
             _inConfig.desired_channels = inputParams.nChannels;
-            LOG_INFO("[AudioDevice_RtAudio] adjusting number of input channels: %i ", inputParams.nChannels);
+            LAB_LOG_INFO("[AudioDevice_RtAudio] adjusting number of input channels: %i ", inputParams.nChannels);
         }
         authoritativeDeviceSampleRateAtRuntime = _inConfig.desired_samplerate;
     }
@@ -197,7 +197,7 @@ void AudioDevice_RtAudio::createContext()
     }
     catch (const RtAudioError & e)
     {
-        LOG_ERROR(e.getMessage().c_str());
+        LAB_LOG_ERROR(e.getMessage().c_str());
     }
 }
 
@@ -244,7 +244,7 @@ void AudioDevice_RtAudio::start()
     }
     catch (const RtAudioError & e)
     {
-        LOG_ERROR(e.getMessage().c_str());
+        LAB_LOG_ERROR(e.getMessage().c_str());
     }
 }
 
@@ -258,7 +258,7 @@ void AudioDevice_RtAudio::stop()
     }
     catch (const RtAudioError & e)
     {
-        LOG_ERROR(e.getMessage().c_str());
+        LAB_LOG_ERROR(e.getMessage().c_str());
     }
 }
 
@@ -271,7 +271,7 @@ bool AudioDevice_RtAudio::isRunning() const
     }
     catch (const RtAudioError & e)
     {
-        LOG_ERROR(e.getMessage().c_str());
+        LAB_LOG_ERROR(e.getMessage().c_str());
         return false;
     }
 }

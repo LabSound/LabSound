@@ -298,7 +298,7 @@ struct CodecCase
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
 
     // ---------------------------------------------------------------------

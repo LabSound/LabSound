@@ -73,13 +73,13 @@ namespace
         if (!g_must_init)
             return true;
 
-        LOG_TRACE("[LabSound] init_context() must_init");
+        LAB_LOG_TRACE("[LabSound] init_context() must_init");
         if (ma_context_init(NULL, 0, NULL, &g_context) != MA_SUCCESS)
         {
-            LOG_ERROR("[LabSound] init_context(): Failed to initialize miniaudio context");
+            LAB_LOG_ERROR("[LabSound] init_context(): Failed to initialize miniaudio context");
             return false;
         }
-        LOG_TRACE("[LabSound] init_context() succeeded");
+        LAB_LOG_TRACE("[LabSound] init_context() succeeded");
         g_must_init = false;
         return true;
     }
@@ -117,15 +117,15 @@ namespace
 void PrintAudioDeviceList()
 {
     if (!g_devices.size())
-        LOG_INFO("No devices detected");
+        LAB_LOG_INFO("No devices detected");
     else
         for (auto & device : g_devices)
         {
-            LOG_INFO("[%d] %s\n----------------------\n", device.index, device.identifier.c_str());
-            LOG_INFO("   ins:%d outs:%d default_in:%s default:out:%s\n", device.num_input_channels, device.num_output_channels, device.is_default_input?"yes":"no", device.is_default_output?"yes":"no");
-            LOG_INFO("    nominal samplerate: %f\n", device.nominal_samplerate);
+            LAB_LOG_INFO("[%d] %s\n----------------------\n", device.index, device.identifier.c_str());
+            LAB_LOG_INFO("   ins:%d outs:%d default_in:%s default:out:%s\n", device.num_input_channels, device.num_output_channels, device.is_default_input?"yes":"no", device.is_default_output?"yes":"no");
+            LAB_LOG_INFO("    nominal samplerate: %f\n", device.nominal_samplerate);
             for (float f : device.supported_samplerates)
-                LOG_INFO("        %f\n", f);
+                LAB_LOG_INFO("        %f\n", f);
         }
 }
 
@@ -161,7 +161,7 @@ std::vector<AudioDeviceInfo> AudioDevice_Miniaudio::MakeAudioDeviceList()
 
     if (result != MA_SUCCESS)
     {
-        LOG_ERROR("Failed to retrieve audio device information.\n");
+        LAB_LOG_ERROR("Failed to retrieve audio device information.\n");
         return {};
     }
 
@@ -280,14 +280,14 @@ AudioDevice_Miniaudio::AudioDevice_Miniaudio(const AudioStreamConfig & _inputCon
     // device out calls uninit).
     if (!acquire_context())
     {
-        LOG_ERROR("Unable to initialize miniaudio context");
+        LAB_LOG_ERROR("Unable to initialize miniaudio context");
         return;
     }
     _holdsContextRef = true;
 
     if (ma_device_init(&g_context, &deviceConfig, _device) != MA_SUCCESS)
     {
-        LOG_ERROR("Unable to open audio playback device");
+        LAB_LOG_ERROR("Unable to open audio playback device");
         release_context(); // failed to open the device: return the reference immediately rather than
                            // leaving the shared context tied to a half-dead device
         _holdsContextRef = false;
@@ -369,7 +369,7 @@ void AudioDevice_Miniaudio::backendReinitialize()
     {
         if (!acquire_context())
         {
-            LOG_ERROR("Unable to initialize miniaudio context");
+            LAB_LOG_ERROR("Unable to initialize miniaudio context");
             return;
         }
         _holdsContextRef = true;
@@ -377,7 +377,7 @@ void AudioDevice_Miniaudio::backendReinitialize()
 
     if (ma_device_init(&g_context, &deviceConfig, _device) != MA_SUCCESS)
     {
-        LOG_ERROR("Unable to open audio playback device");
+        LAB_LOG_ERROR("Unable to open audio playback device");
         return;
     }
     _deviceInitialized = true;
@@ -389,7 +389,7 @@ void AudioDevice_Miniaudio::start()
     ASSERT(authoritativeDeviceSampleRateAtRuntime != 0.f);  // something went very wrong
     if (ma_device_start(_device) != MA_SUCCESS)
     {
-        LOG_ERROR("Unable to start audio device");
+        LAB_LOG_ERROR("Unable to start audio device");
     }
 }
 
@@ -397,7 +397,7 @@ void AudioDevice_Miniaudio::stop()
 {
     if (ma_device_stop(_device) != MA_SUCCESS)
     {
-        LOG_ERROR("Unable to stop audio device");
+        LAB_LOG_ERROR("Unable to stop audio device");
     }
 }
 

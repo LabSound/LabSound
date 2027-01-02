@@ -217,7 +217,7 @@ public:
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
     auto expect = [&](bool condition, const std::string & message) {
         if (!condition)

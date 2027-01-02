@@ -136,12 +136,12 @@ bool GranulationNode::setGrainSource(ContextRenderLock & r, std::shared_ptr<Audi
     // Granulation Settings Sanity Check
     /// @fixme these values should be per sample, not per quantum
     /// -or- they should be settings if they don't vary per sample
-    LOG_DEBUG("GranulationNode::WindowFunction    %s", s_window_types[windowFunc->valueUint32()]);
-    LOG_DEBUG("GranulationNode::numGrains         %f", numGrains->value());
-    LOG_DEBUG("GranulationNode::grainDuration     %f", grainDuration->value());
-    LOG_DEBUG("GranulationNode::grainPositionMin  %f", grainPositionMin->value());
-    LOG_DEBUG("GranulationNode::grainPositionMax  %f", grainPositionMax->value());
-    LOG_DEBUG("GranulationNode::grainPlaybackFreq %f", grainPlaybackFreq->value());
+    LAB_LOG_DEBUG("GranulationNode::WindowFunction    %s", s_window_types[windowFunc->valueUint32()]);
+    LAB_LOG_DEBUG("GranulationNode::numGrains         %f", numGrains->value());
+    LAB_LOG_DEBUG("GranulationNode::grainDuration     %f", grainDuration->value());
+    LAB_LOG_DEBUG("GranulationNode::grainPositionMin  %f", grainPositionMin->value());
+    LAB_LOG_DEBUG("GranulationNode::grainPositionMax  %f", grainPositionMax->value());
+    LAB_LOG_DEBUG("GranulationNode::grainPlaybackFreq %f", grainPlaybackFreq->value());
 
     grainSourceBus->setBus(buffer.get());
     output(0)->setNumberOfChannels(r, buffer ? buffer->numberOfChannels() : 0);
@@ -176,7 +176,7 @@ bool GranulationNode::setGrainSource(ContextRenderLock & r, std::shared_ptr<Audi
         /// -or- they should be settings if they don't vary per sample
         const float random_pos_offset = rnd.random_float(grainPositionMin->value(), grainPositionMax->value());
         
-        LOG_TRACE("grain offset %f", random_pos_offset);
+        LAB_LOG_TRACE("grain offset %f", random_pos_offset);
         
         grain_pool.emplace_back(grain(sample_to_granulate, window_bus, r.context()->sampleRate(), random_pos_offset, grain_duration_seconds, grainPlaybackFreq->value()));
     }

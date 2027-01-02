@@ -1064,7 +1064,7 @@ void TestCallbackAllocationAudit(Checks & check)
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     Checks check;
 
     TestNullAndOfflineTransport(check);

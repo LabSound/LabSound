@@ -58,7 +58,7 @@ compile/CI evidence is not a substitute for device playback evidence.
   harness in `realtime_callback_audit_test` covers expected counter behavior;
   hardware backend status flags (RtAudio `status`, miniaudio flags) are
   currently ignored by LabSound.
-- Quiet LabSound logging (`log_set_quiet(1)`) or install a lock callback before
+- Quiet LabSound logging (`lab::log_set_quiet(1)`) or install a lock callback before
   enabling console/file logging on realtime threads; the process-global logger
   is not internally locked by default.
 - Do not perform file I/O, allocation, blocking locks, or logging in

@@ -45,7 +45,7 @@ NodeRegistry::~NodeRegistry()
 
 bool NodeRegistry::Register(char const* const name, AudioNodeDescriptor* desc, CreateNodeFn c, DeleteNodeFn d)
 {
-    LOG_DEBUG("Registering %s", name);
+    LAB_LOG_DEBUG("Registering %s", name);
     _detail->descriptors[name] = { name, desc, c, d };
     return true;
 }

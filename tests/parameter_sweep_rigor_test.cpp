@@ -484,7 +484,7 @@ struct NonFiniteCase
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
     const std::vector<NodeSpec> specs = StableNodes();
     const float sampleRates[] = {44100.0f, 48000.0f, 96000.0f};

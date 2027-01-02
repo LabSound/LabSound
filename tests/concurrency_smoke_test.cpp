@@ -196,7 +196,7 @@ int main()
     // LabSound's logger is process-global and intentionally not synchronized by
     // default; quiet it before spawning threads so this test isolates context
     // concurrency rather than logger races. Warm the registry once as well.
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     (void)NodeRegistry::Instance().Names();
 
     int totalFailures = 0;

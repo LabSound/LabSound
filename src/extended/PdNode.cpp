@@ -124,7 +124,7 @@ bool PdNode::PdNodeInternal::initPure(const int numInChannels, const int numOutC
 //--------------------------------------------------------------
 void PdNode::PdNodeInternal::print(const std::string & message)
 {
-    LOG_INFO("%s", message.c_str());
+    LAB_LOG_INFO("%s", message.c_str());
 }
 
 pd::PdBase & PdNode::pd() const

@@ -18,20 +18,20 @@
 
 #define ASSERT(assertion)                                              \
     (!(assertion) ?                                                    \
-         (LabSoundAssertLog(__FILE__, __LINE__, __func__, #assertion), \
+         (lab::LabSoundAssertLog(__FILE__, __LINE__, __func__, #assertion), \
           CRASH()) :                                                   \
          (void) 0)
 
 #define ASSERT_AT(assertion, file, line, function)             \
     (!(assertion) ?                                            \
-         (LabSoundAssertLog(file, line, function, #assertion), \
+         (lab::LabSoundAssertLog(file, line, function, #assertion), \
           CRASH()) :                                           \
          (void) 0)
 
 #define ASSERT_NOT_REACHED()                                \
     do                                                      \
     {                                                       \
-        LabSoundAssertLog(__FILE__, __LINE__, __func__, 0); \
+        lab::LabSoundAssertLog(__FILE__, __LINE__, __func__, 0); \
         CRASH();                                            \
     } while (0)
 
@@ -39,7 +39,7 @@
     do                                                                   \
         if (!(assertion))                                                \
         {                                                                \
-            LabSoundAssertLog(__FILE__, __LINE__, __func__, #assertion); \
+            lab::LabSoundAssertLog(__FILE__, __LINE__, __func__, #assertion); \
             CRASH();                                                     \
         }                                                                \
     while (0)
@@ -47,7 +47,7 @@
 #define FATAL(...)              \
     do                          \
     {                           \
-        LOG_FATAL(__VA_ARGS__); \
+        LAB_LOG_FATAL(__VA_ARGS__); \
         CRASH();                \
     } while (0)
 

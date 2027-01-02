@@ -88,7 +88,7 @@ AudioDevice_Mockaudio::AudioDevice_Mockaudio(
     // Initialize sampling info
     samplingInfo.epoch[0] = samplingInfo.epoch[1] = std::chrono::high_resolution_clock::now();
     
-    LOG_INFO("MockAudio device initialized with buffer size: %zu, WAV file: %s", 
+    LAB_LOG_INFO("MockAudio device initialized with buffer size: %zu, WAV file: %s",
              bufferSize, wavFilePath.c_str());
 }
 
@@ -108,13 +108,13 @@ AudioDevice_Mockaudio::~AudioDevice_Mockaudio()
 void AudioDevice_Mockaudio::start()
 {
     _isRunning.store(true, std::memory_order_release);
-    LOG_INFO("MockAudio device started");
+    LAB_LOG_INFO("MockAudio device started");
 }
 
 void AudioDevice_Mockaudio::stop()
 {
     _isRunning.store(false, std::memory_order_release);
-    LOG_INFO("MockAudio device stopped");
+    LAB_LOG_INFO("MockAudio device stopped");
 }
 
 bool AudioDevice_Mockaudio::isRunning() const
@@ -158,11 +158,11 @@ void writeWavHeader(std::ofstream& file, int channels, int sampleRate, int bitsP
 
 void AudioDevice_Mockaudio::writeToWavFile()
 {
-    LOG_INFO("Writing %zu samples to WAV file: %s", _currentBufferPosition, _wavFilePath.c_str());
+    LAB_LOG_INFO("Writing %zu samples to WAV file: %s", _currentBufferPosition, _wavFilePath.c_str());
     
     std::ofstream file(_wavFilePath, std::ios::binary);
     if (!file.is_open()) {
-        LOG_ERROR("Failed to open WAV file for writing: %s", _wavFilePath.c_str());
+        LAB_LOG_ERROR("Failed to open WAV file for writing: %s", _wavFilePath.c_str());
         return;
     }
     
@@ -178,7 +178,7 @@ void AudioDevice_Mockaudio::writeToWavFile()
     file.write(reinterpret_cast<const char*>(_memoryBuffer.data()), dataSize);
     
     file.close();
-    LOG_INFO("WAV file written successfully");
+    LAB_LOG_INFO("WAV file written successfully");
 }
 
 // Pulls on our provider to get rendered audio stream.

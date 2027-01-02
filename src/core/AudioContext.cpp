@@ -166,7 +166,7 @@ bool AudioContext::isAutodispatchingEvents() const
 
 AudioContext::~AudioContext()
 {
-    LOG_TRACE("Begin AudioContext::~AudioContext()");
+    LAB_LOG_TRACE("Begin AudioContext::~AudioContext()");
 
     stopGraphUpdateThread();
 
@@ -184,7 +184,7 @@ AudioContext::~AudioContext()
     ASSERT(!m_automaticPullNodes.size());
     ASSERT(!m_renderingAutomaticPullNodes.size());
 
-    LOG_INFO("Finish AudioContext::~AudioContext()");
+    LAB_LOG_INFO("Finish AudioContext::~AudioContext()");
 }
 
 bool AudioContext::loadHrtfDatabase(const std::string & searchPath)
@@ -262,14 +262,14 @@ void AudioContext::lazyInitialize()
     }
     else
     {
-        LOG_ERROR("m_device not specified");
+        LAB_LOG_ERROR("m_device not specified");
         ASSERT(_destinationNode);
     }
 }
 
 void AudioContext::uninitialize()
 {
-    LOG_TRACE("AudioContext::uninitialize()");
+    LAB_LOG_TRACE("AudioContext::uninitialize()");
 
     if (!_contextIsInitialized)
         return;
@@ -977,14 +977,14 @@ void AudioContext::debugTraverse(AudioNode * root)
         // actually do the things in graph order
         if (w.type == processNode) {
             if (auto adsr = dynamic_cast<ADSRNode*>(w.node)) {
-                LOG_TRACE("%s %s %s Inputs silent: %s",
+                LAB_LOG_TRACE("%s %s %s Inputs silent: %s",
                           w.node->name(),
                           schedulingStateName(w.node->_self->_scheduler.playbackState()),
                           adsr->finished(renderLock) ? "Finished" : "Playing",
                           w.node->inputsAreSilent(renderLock) ? "yes" : "no");
             }
             else {
-                LOG_TRACE("%s %s Inputs silent: %s",
+                LAB_LOG_TRACE("%s %s Inputs silent: %s",
                           w.node->name(),
                           schedulingStateName(w.node->_self->_scheduler.playbackState()),
                           w.node->inputsAreSilent(renderLock) ? "yes" : "no");
@@ -1001,7 +1001,7 @@ void AudioContext::diagnose(std::shared_ptr<AudioNode> n)
 void AudioContext::diagnosed_silence(const char* msg)
 {
     if (_diagnose) {
-        LOG_TRACE("*** ls::diagnosed silence: %s:%s", _diagnose->name(), msg);
+        LAB_LOG_TRACE("*** ls::diagnosed silence: %s:%s", _diagnose->name(), msg);
     }
 }
 

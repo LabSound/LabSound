@@ -336,7 +336,7 @@ public:
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
 
     const int contextCycles = EnvInt("LABSOUND_SOAK_CYCLES", 16, 2);

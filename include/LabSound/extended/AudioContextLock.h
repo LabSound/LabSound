@@ -27,7 +27,7 @@ class ContextGraphLock
             bool reentrant = context->m_graphLocker.size() > 1 && context->m_graphLocker.back() != '~';
             if (reentrant)
             {
-                LOG_ERROR("%s cannot acquire an AudioContext ContextGraphLock. Currently held by: %s.",
+                LAB_LOG_ERROR("%s cannot acquire an AudioContext ContextGraphLock. Currently held by: %s.",
                           lockSuitor ? lockSuitor : "", context->m_graphLocker.c_str());
             }
         }
@@ -81,7 +81,7 @@ class ContextRenderLock
             bool reentrant = context->m_renderLocker.size() > 1 && context->m_renderLocker.back() != '~';
             if (reentrant)
             {
-                LOG_ERROR("%s cannot acquire an AudioContext ContextRenderLock. Currently held by: %s.",
+                LAB_LOG_ERROR("%s cannot acquire an AudioContext ContextRenderLock. Currently held by: %s.",
                           lockSuitor ? lockSuitor : "", context->m_renderLocker.c_str());
             }
         }

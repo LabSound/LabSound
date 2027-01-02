@@ -102,7 +102,7 @@ public:
                 const AudioStreamConfig & outputConfig)
     : _inConfig(inputConfig), _outConfig(outputConfig)
     {
-        LOG_INFO("AudioHardwareDeviceNode() \n"
+        LAB_LOG_INFO("AudioHardwareDeviceNode() \n"
                  "\t* Sample Rate:     %f \n"
                  "\t* Input Channels:  %i \n"
                  "\t* Output Channels: %i   ",

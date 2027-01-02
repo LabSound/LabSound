@@ -124,7 +124,7 @@ public:
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
 
     // Construction, registry descriptor, pin counts, and output availability.

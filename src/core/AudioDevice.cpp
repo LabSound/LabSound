@@ -184,7 +184,7 @@ void AudioDestinationNode::offlineRender(AudioBus * dst, int framesToProcess)
     if (!isRenderBusAllocated)
         return;
 
-    LOG_TRACE("offline rendering started");
+    LAB_LOG_TRACE("offline rendering started");
 
     while (framesToProcess > 0)
     {

@@ -231,8 +231,8 @@ void FFTFrame::print()
     FFTFrame & frame = *this;
     float * realP = frame.realData();
     float * imagP = frame.imagData();
-    LOG_DEBUG("****");
-    LOG_DEBUG("DC = %f : nyquist = %f", realP[0], imagP[0]);
+    LAB_LOG_DEBUG("****");
+    LAB_LOG_DEBUG("DC = %f : nyquist = %f", realP[0], imagP[0]);
 
     int n = m_FFTSize / 2;
 
@@ -245,10 +245,10 @@ void FFTFrame::print()
                 break;
             double mag = sqrt(realP[k] * realP[k] + imagP[k] * imagP[k]);
             double phase = atan2(realP[k], imagP[k]);
-            LOG_DEBUG("[%d] (%f, %f)", k, mag, phase);
+            LAB_LOG_DEBUG("[%d] (%f, %f)", k, mag, phase);
         }
     }
-    LOG_DEBUG("****");
+    LAB_LOG_DEBUG("****");
 }
 #endif  // NDEBUG
 

@@ -140,7 +140,7 @@ int main()
 {
     const fs::path root = fs::path(LABSOUND_SOURCE_DIR);
     const std::regex forbidden(
-        R"(\b(printf|fprintf|vprintf|vfprintf|puts|putchar|std::cout|std::cerr|std::clog|ASN_PRINT)\b)");
+        R"(\b(printf|fprintf|vprintf|vfprintf|puts|putchar|std::cout|std::cerr|std::clog|ASN_PRINT|LOG_TRACE|LOG_DEBUG|LOG_INFO|LOG_WARN|LOG_ERROR|LOG_FATAL)\b)");
 
     int failures = 0;
     int files_scanned = 0;
@@ -180,7 +180,7 @@ int main()
                 const std::ptrdiff_t offset = it->position();
                 const int line = LineNumberAt(stripped, static_cast<size_t>(offset));
                 std::fprintf(stderr,
-                             "FAIL: %s:%d uses direct console output '%s'; use LOG_* instead\n",
+                             "FAIL: %s:%d uses forbidden logging/output token '%s'; use LAB_LOG_* or lab::LabSoundLog instead\n",
                              relative.generic_string().c_str(), line, it->str().c_str());
                 ++failures;
             }

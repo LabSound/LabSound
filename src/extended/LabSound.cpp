@@ -48,145 +48,154 @@
  * IN THE SOFTWARE.
  */
 
-//#define LOG_USE_COLOR
+//#define LAB_LOG_USE_COLOR
 
-static struct {
-  void *udata;
-  log_LockFn lock;
-  FILE *fp;
-  int level;
-  int quiet;
-  log_WriteFn write;
-} L;
+namespace lab
+{
+namespace
+{
 
-
-static const char *level_names[] = {
-  "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"
+struct LoggerState
+{
+    void * udata = nullptr;
+    LogLockFn lock = nullptr;
+    FILE * fp = nullptr;
+    int level = LOGLEVEL_WARN;
+    int quiet = 0;
+    LogWriteFn write = nullptr;
 };
 
-#ifdef LOG_USE_COLOR
-static const char *level_colors[] = {
-  "\x1b[94m", "\x1b[36m", "\x1b[32m", "\x1b[33m", "\x1b[31m", "\x1b[35m"
+LoggerState L;
+
+const char * level_names[] = {
+    "TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"
+};
+
+#ifdef LAB_LOG_USE_COLOR
+const char * level_colors[] = {
+    "\x1b[94m", "\x1b[36m", "\x1b[32m", "\x1b[33m", "\x1b[31m", "\x1b[35m"
 };
 #endif
 
-
-static void lock(void)   {
-  if (L.lock) {
-    L.lock(L.udata, 1);
-  }
+void logger_lock(void)
+{
+    if (L.lock)
+        L.lock(L.udata, 1);
 }
 
-
-static void unlock(void) {
-  if (L.lock) {
-    L.lock(L.udata, 0);
-  }
+void logger_unlock(void)
+{
+    if (L.lock)
+        L.lock(L.udata, 0);
 }
 
+} // namespace
 
-void log_set_udata(void *udata) {
-  L.udata = udata;
+void log_set_udata(void * udata)
+{
+    L.udata = udata;
 }
 
-
-void log_set_lock(log_LockFn fn) {
-  L.lock = fn;
+void log_set_lock(LogLockFn fn)
+{
+    L.lock = fn;
 }
 
-
-void log_set_fp(FILE *fp) {
-  L.fp = fp;
+void log_set_fp(FILE * fp)
+{
+    L.fp = fp;
 }
 
-
-void log_set_level(int level) {
-  L.level = level;
+void log_set_level(int level)
+{
+    L.level = level;
 }
 
-
-void log_set_quiet(int enable) {
-  L.quiet = enable ? 1 : 0;
+void log_set_quiet(int enable)
+{
+    L.quiet = enable ? 1 : 0;
 }
 
-void log_set_write(log_WriteFn fn)
+void log_set_write(LogWriteFn fn)
 {
     L.write = fn;
 }
 
-void LabSoundLog(int level, const char *file, int line, const char *fmt, ...) {
-  if (level < L.level) {
-    return;
-  }
+void LabSoundLog(int level, const char * file, int line, const char * fmt, ...)
+{
+    if (level < L.level)
+        return;
 
-  if (L.quiet && !L.fp && !L.write) {
-    return;
-  }
+    if (L.quiet && !L.fp && !L.write)
+        return;
 
-  /* Acquire lock */
-  lock();
+    /* Acquire lock */
+    logger_lock();
 
-  /* Get current time in a thread-safe way */
-  time_t t = time(NULL);
-  struct tm tm_buf;
-  struct tm *lt = nullptr;
+    /* Get current time in a thread-safe way */
+    time_t t = time(NULL);
+    struct tm tm_buf;
+    struct tm * lt = nullptr;
 #ifdef _WIN32
-  if (localtime_s(&tm_buf, &t) == 0)
-    lt = &tm_buf;
+    if (localtime_s(&tm_buf, &t) == 0)
+        lt = &tm_buf;
 #else
-  lt = localtime_r(&t, &tm_buf);
+    lt = localtime_r(&t, &tm_buf);
 #endif
-  if (!lt) {
-    unlock();
-    return;
-  }
+    if (!lt)
+    {
+        logger_unlock();
+        return;
+    }
 
-  /* Log to stderr */
-  if (!L.quiet) {
-    va_list args;
-    char buf[16];
-    buf[strftime(buf, sizeof(buf), "%H:%M:%S", lt)] = '\0';
-#ifdef LOG_USE_COLOR
-    fprintf(
-      stderr, "%s %s%-5s\x1b[0m \x1b[90m%s:%d:\x1b[0m ",
-      buf, level_colors[level], level_names[level], file, line);
+    /* Log to stderr */
+    if (!L.quiet)
+    {
+        va_list args;
+        char buf[16];
+        buf[strftime(buf, sizeof(buf), "%H:%M:%S", lt)] = '\0';
+#ifdef LAB_LOG_USE_COLOR
+        fprintf(
+            stderr, "%s %s%-5s\x1b[0m \x1b[90m%s:%d:\x1b[0m ",
+            buf, level_colors[level], level_names[level], file, line);
 #else
-    fprintf(stderr, "%s %-5s %s:%d: ", buf, level_names[level], file, line);
+        fprintf(stderr, "%s %-5s %s:%d: ", buf, level_names[level], file, line);
 #endif
-    va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
-    va_end(args);
-    fprintf(stderr, "\n");
-    fflush(stderr);
-  }
+        va_start(args, fmt);
+        vfprintf(stderr, fmt, args);
+        va_end(args);
+        fprintf(stderr, "\n");
+        fflush(stderr);
+    }
 
-  /* Log to file */
-  if (L.fp) {
-    va_list args;
-    char buf[32];
-    buf[strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", lt)] = '\0';
-    fprintf(L.fp, "%s %-5s %s:%d: ", buf, level_names[level], file, line);
-    va_start(args, fmt);
-    vfprintf(L.fp, fmt, args);
-    va_end(args);
-    fprintf(L.fp, "\n");
-    fflush(L.fp);
-  }
+    /* Log to file */
+    if (L.fp)
+    {
+        va_list args;
+        char buf[32];
+        buf[strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", lt)] = '\0';
+        fprintf(L.fp, "%s %-5s %s:%d: ", buf, level_names[level], file, line);
+        va_start(args, fmt);
+        vfprintf(L.fp, fmt, args);
+        va_end(args);
+        fprintf(L.fp, "\n");
+        fflush(L.fp);
+    }
 
-  if (L.write)
-  {
-    va_list args;
-    char buf[32];
-    buf[strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", lt)] = '\0';
-    char messageBuffer[1024];
-    va_start(args, fmt);
-    vsnprintf(messageBuffer, sizeof(messageBuffer), fmt, args);
-    va_end(args);
-    L.write(L.udata, level, messageBuffer);
-  }
+    if (L.write)
+    {
+        va_list args;
+        char buf[32];
+        buf[strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", lt)] = '\0';
+        char messageBuffer[1024];
+        va_start(args, fmt);
+        vsnprintf(messageBuffer, sizeof(messageBuffer), fmt, args);
+        va_end(args);
+        L.write(L.udata, level, messageBuffer);
+    }
 
-  /* Release lock */
-  unlock();
+    /* Release lock */
+    logger_unlock();
 }
 
 void LabSoundAssertLog(const char * file_, int line, const char * function_, const char * assertion_)
@@ -196,6 +205,8 @@ void LabSoundAssertLog(const char * file_, int line, const char * function_, con
     const char * assertion = assertion_ ? assertion_ : "Assertion failed";
     LabSoundLog(LOGLEVEL_ERROR, file, line, "Assertion: %s:%s:%d - %s", function, file, line, assertion);
 }
+
+} // namespace lab
 
 std::once_flag register_all_flag;
 void LabSoundRegistryInit(lab::NodeRegistry& reg)

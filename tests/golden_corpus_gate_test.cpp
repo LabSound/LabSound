@@ -609,7 +609,7 @@ std::string JoinFailures(const std::vector<std::string> & failures)
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     const std::vector<GoldenScenario> scenarios = Scenarios();
     const bool refresh = std::getenv("LABSOUND_GOLDEN_REFRESH") &&
                          std::string(std::getenv("LABSOUND_GOLDEN_REFRESH")) == "1";

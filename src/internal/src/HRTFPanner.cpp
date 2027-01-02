@@ -200,7 +200,7 @@ void HRTFDatabaseLoader::load()
 
     if (!m_hrtfDatabase.get())
     {
-        LOG_ERROR("HRTF database not loaded");
+        LAB_LOG_ERROR("HRTF database not loaded");
     }
 }
 
@@ -339,7 +339,7 @@ bool HRTFElevation::calculateKernelsForAzimuthElevation(
 
     if (!impulseResponse)
     {
-        LOG_ERROR("impulse not found %s (bad path?)", resourceName.c_str());
+        LAB_LOG_ERROR("impulse not found %s (bad path?)", resourceName.c_str());
         info->files_found_and_loaded = false;
         return false;
     }

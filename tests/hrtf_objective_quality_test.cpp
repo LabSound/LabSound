@@ -381,7 +381,7 @@ double SpectralCosine(const Spectrum & a, const Spectrum & b)
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
     const std::string hrtfDir = LABSOUND_TEST_HRTF_DIR;
 

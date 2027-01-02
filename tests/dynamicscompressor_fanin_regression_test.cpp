@@ -172,7 +172,7 @@ bool PeakInRange(const CapturedAudio & audio, int begin, int end,
 
 int main()
 {
-    log_set_quiet(1);
+    lab::log_set_quiet(1);
     int totalFailures = 0;
 
     struct ScenarioCase
