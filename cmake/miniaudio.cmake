@@ -32,5 +32,13 @@ function(labsound_find_miniaudio)
             FetchContent_MakeAvailable(miniaudio)
             set(miniaudio_SOURCE_DIR "${miniaudio_SOURCE_DIR}" PARENT_SCOPE)
         endif()
+
+        if(IOS AND TARGET miniaudio)
+            # miniaudio's iOS CoreAudio path includes AVFoundation/Foundation, which
+            # require Objective-C (upstream README: "On iOS you need to compile as
+            # Objective-C"). Its CMake target builds miniaudio.c as C, which fails
+            # against newer iOS SDKs; force the implementation TU to Objective-C.
+            target_compile_options(miniaudio PRIVATE -x objective-c)
+        endif()
     endif()
 endfunction()
