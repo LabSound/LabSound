@@ -9,6 +9,8 @@
 #include "LabSound/core/AudioScheduledSourceNode.h"
 #include "LabSound/core/Macros.h"
 
+#include <memory>
+
 namespace lab
 {
 
@@ -127,7 +129,7 @@ private:
     std::shared_ptr<AudioParam> _hpFilterCutoffSweep;
 
     class Sfxr;
-    Sfxr * sfxr;
+    std::unique_ptr<Sfxr> sfxr;
 };
 }
 

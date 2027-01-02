@@ -633,7 +633,7 @@ AudioNodeDescriptor * SfxrNode::desc()
 
 SfxrNode::SfxrNode(AudioContext & ac)
     : AudioScheduledSourceNode(ac, *desc())
-    , sfxr(new SfxrNode::Sfxr())
+    , sfxr(std::make_unique<SfxrNode::Sfxr>())
 {
     _preset = setting("preset");
     _waveType = setting("waveType");
