@@ -64,7 +64,10 @@ Extended nodes `ClipNode` (`Clip`), `DiodeNode` (`Diode`), and
 but their bus-output/graph-shape fixes are regression-tested
 (`diode_node_regression_test`, `clip_powermonitor_regression_test`) and are
 available for downstream connection; broader extended-node API/DSP guarantees
-remain outside this matrix.
+remain outside this matrix. `WaveShaperNode` curve mapping, copy-on-set curve
+updates, non-finite input handling, and NONE/2X/4X oversampling are covered by
+`waveshaper_node_regression_test` (FFT THD/alias gates for identity and
+hard-clip distortion; oversampling uses fixed 128-frame blocks).
 
 ## 3. Tolerance and quality thresholds
 

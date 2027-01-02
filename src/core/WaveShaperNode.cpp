@@ -8,6 +8,7 @@
 #include "LabSound/extended/Registry.h"
 #include "internal/Assertions.h"
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <vector>
 #include "internal/UpSampler.h" //ouch..how to hide internal from calling application?
@@ -87,11 +88,22 @@ void WaveShaperNode::processCurve(const float* source, float* destination, int f
     {
         const float input = source[i];
 
+        // Non-finite input must not be cast to an integer index; output silence
+        // for those frames instead of invoking undefined behavior.
+        if (!std::isfinite(input))
+        {
+            destination[i] = 0.0f;
+            continue;
+        }
+
+        // Clamp before scaling so large finite inputs cannot overflow the
+        // curve-index calculation. Inputs outside [-1, 1] saturate to the ends.
+        const float clamped = std::max(-1.0f, std::min(1.0f, input));
+
         // Calculate an index based on input -1 -> +1 with 0 being at the center of the curve data.
-        int index = static_cast<int>( (curveLength * (input + 1)) / 2 );
+        int index = static_cast<int>((curveLength * (clamped + 1.0f)) / 2.0f);
 
         // Clip index to the input range of the curve.
-        // This takes care of input outside of nominal range -1 -> +1
         index = std::max(index, 0);
         index = std::min(index, curveLength - 1);
         destination[i] = curveData[index];

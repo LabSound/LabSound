@@ -155,6 +155,11 @@ labsound_add_test(
     LABELS rigor regression node sampledaudio)
 
 labsound_add_test(
+    NAME waveshaper_node_regression_test
+    SOURCES waveshaper_node_regression_test.cpp
+    LABELS rigor regression node waveshaper quality dsp)
+
+labsound_add_test(
     NAME diode_node_regression_test
     SOURCES diode_node_regression_test.cpp
     LABELS rigor regression node diode)

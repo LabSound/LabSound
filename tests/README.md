@@ -573,6 +573,21 @@ These tests pin previously fixed upstream/workaround defects:
   `DynamicsCompressor::process` sizes its channel arrays to the common
   source/destination channel count and zeroes any extra destination channels
   instead of indexing out of bounds.
+- **WaveShaper oversampling/curve contract and buzz diagnosis
+  (`waveshaper_node_regression_test`, labels
+  `rigor;regression;node;waveshaper;quality;dsp`)** — construction/pin shape,
+  curve-index mapping for endpoints/out-of-range values, asynchronous copy-on-set
+  curve updates, stereo channel-count following, partial-quantum NONE mode,
+  non-finite input sanitization, identity-curve and hard-clip FFT diagnosis
+  through NONE/2X/4X oversampling, mid-stream mode switching, and concurrent
+  `setCurve` updates during rendering. Fix: `UpSampler::process()` left the last
+  odd sample of every 128-frame block unwritten, retaining stale data in the
+  shared temp buffer and creating a periodic high-frequency buzz/spurious FFT
+  spectrum when 2X/4X oversampling was enabled (the symptom reported in #202);
+  all odd samples are now written. `WaveShaperNode::processCurve` also clamps
+  finite inputs before curve-index scaling and maps non-finite input frames to
+  zero rather than casting NaN/Inf to an integer index. Oversampling uses the
+  fixed 128-frame render quantum buffers; curve swaps remain mutex-protected.
 - **SampledAudio exact scheduling/resampling/channel width
   (`sampledaudio_scheduling_regression_test`, labels
   `rigor;regression;node;sampledaudio`)** — exact sample starts for `start()`
