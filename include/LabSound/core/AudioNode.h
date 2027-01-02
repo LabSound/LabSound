@@ -41,6 +41,10 @@ enum FilterType
     PEAKING     = 6,
     NOTCH       = 7,
     ALLPASS     = 8,
+    // LabSound extension pending Web Audio API shelf-Q standardization
+    // (see WebAudio/web-audio-api#2428): shelf coefficients using alpha_Q.
+    LOWSHELF_Q  = 9,
+    HIGHSHELF_Q = 10,
     _FilterTypeCount
 };
 

@@ -12,7 +12,10 @@
 
 #include "internal/Biquad.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 
 namespace lab
 {
@@ -20,6 +23,7 @@ namespace lab
 static char const * const s_filter_types[FilterType::_FilterTypeCount + 1] = {
     "None",
     "Low Pass", "High Pass", "Band Pass", "Low Shelf", "High Shelf", "Peaking", "Notch", "All Pass",
+    "Low Shelf Q", "High Shelf Q",
     nullptr};
 
 static AudioParamDescriptor s_bqParams[] = {
@@ -55,7 +59,7 @@ public:
         m_type->setEnumeration(static_cast<uint32_t>(FilterType::LOWPASS));
         m_type->setValueChanged([this]() {
             uint32_t type = m_type->valueUint32();
-            if (type > static_cast<uint32_t>(FilterType::ALLPASS)) throw std::out_of_range("Filter type exceeds index of known types");
+            if (type >= static_cast<uint32_t>(FilterType::_FilterTypeCount)) throw std::out_of_range("Filter type exceeds index of known types");
             m_hasJustReset = true;  // reset filter coeffs
         });
     }
@@ -144,6 +148,34 @@ public:
         }
     }
 
+    static void configureFilter(Biquad & filter, uint32_t type, double normalizedFrequency,
+                                double q_val, double gain)
+    {
+        switch (type)
+        {
+            case FilterType::LOWPASS:      filter.setLowpassParams(normalizedFrequency, q_val); break;
+            case FilterType::HIGHPASS:     filter.setHighpassParams(normalizedFrequency, q_val); break;
+            case FilterType::BANDPASS:     filter.setBandpassParams(normalizedFrequency, q_val); break;
+            case FilterType::LOWSHELF:     filter.setLowShelfParams(normalizedFrequency, gain); break;
+            case FilterType::HIGHSHELF:    filter.setHighShelfParams(normalizedFrequency, gain); break;
+            case FilterType::PEAKING:      filter.setPeakingParams(normalizedFrequency, q_val, gain); break;
+            case FilterType::NOTCH:        filter.setNotchParams(normalizedFrequency, q_val); break;
+            case FilterType::ALLPASS:      filter.setAllpassParams(normalizedFrequency, q_val); break;
+            case FilterType::LOWSHELF_Q:   filter.setLowShelfQParams(normalizedFrequency, q_val, gain); break;
+            case FilterType::HIGHSHELF_Q:  filter.setHighShelfQParams(normalizedFrequency, q_val, gain); break;
+            default: break;
+        }
+    }
+
+    static double normalizedFrequencyFor(double freq, double detune, double sampleRate)
+    {
+        const double nyquist = sampleRate * 0.5;
+        double normalizedFrequency = freq / nyquist;
+        if (detune)
+            normalizedFrequency *= std::pow(2.0, detune / 1200.0);
+        return normalizedFrequency;
+    }
+
     void updateCoefficientsIfNecessary(ContextRenderLock & r, bool useSmoothing, bool forceUpdate)
     {
         /* bool isStable1 = */ m_frequency->smooth(r);
@@ -182,50 +214,59 @@ public:
                 detune = m_detune->value();
             }
 
-            // Convert from Hertz to normalized frequency 0 -> 1.
-            double nyquist = r.context()->sampleRate() * 0.5f;
-            double normalizedFrequency = freq / nyquist;
-
-            // Offset frequency by detune
-            if (detune)
-            {
-                normalizedFrequency *= std::pow(2.0, detune / 1200.0);
-            }
+            const double normalizedFrequency = normalizedFrequencyFor(
+                freq, detune, r.context()->sampleRate());
+            const uint32_t type = m_type->valueUint32();
 
             // Configure all biquad filters with the new filter parameters for the appropriate type of filter.
-            // clang-format off
             for (auto& filter : m_filters)
-            {
-                switch (m_type->valueUint32())
-                {
-                    case FilterType::LOWPASS:   filter->setLowpassParams(normalizedFrequency, q_val);       break;
-                    case FilterType::HIGHPASS:  filter->setHighpassParams(normalizedFrequency, q_val);      break;
-                    case FilterType::BANDPASS:  filter->setBandpassParams(normalizedFrequency, q_val);      break;
-                    case FilterType::LOWSHELF:  filter->setLowShelfParams(normalizedFrequency, gain);       break;
-                    case FilterType::HIGHSHELF: filter->setHighShelfParams(normalizedFrequency, gain);      break;
-                    case FilterType::PEAKING:   filter->setPeakingParams(normalizedFrequency, q_val, gain); break;
-                    case FilterType::NOTCH:     filter->setNotchParams(normalizedFrequency, q_val);         break;
-                    case FilterType::ALLPASS:   filter->setAllpassParams(normalizedFrequency, q_val);        break;
-                    default: break;
-                }
-            }
-            // clang-format on
+                configureFilter(*filter, type, normalizedFrequency, q_val, gain);
         }
     }
 
     void getFrequencyResponse(ContextRenderLock & r, const std::vector<float> & frequencyHz, std::vector<float> & magResponse, std::vector<float> & phaseResponse)
     {
-        if (!frequencyHz.size() || !magResponse.size() || !phaseResponse.size())
+        if (frequencyHz.size() != magResponse.size() ||
+            frequencyHz.size() != phaseResponse.size())
+        {
+            throw std::invalid_argument(
+                "BiquadFilterNode::getFrequencyResponse requires equal-length arrays");
+        }
+        if (frequencyHz.empty() || !r.context())
             return;
 
-        size_t n = std::min(frequencyHz.size(), std::min(magResponse.size(), phaseResponse.size()));
+        const double sampleRate = r.context()->sampleRate();
+        const double nyquist = sampleRate * 0.5;
+        if (!(nyquist > 0.0))
+            return;
 
-        // @todo
-        if (n)
+        // Use the AudioParam values for the current block, matching W3C
+        // getFrequencyResponse semantics rather than stale smoothed kernel state.
+        const double freq = m_frequency->finalValue(r);
+        const double q_val = m_q->finalValue(r);
+        const double gain = m_gain->finalValue(r);
+        const double detune = m_detune->finalValue(r);
+        const double normalized = normalizedFrequencyFor(freq, detune, sampleRate);
+        const uint32_t type = m_type->valueUint32();
+
+        Biquad probe;
+        configureFilter(probe, type, normalized, q_val, gain);
+
+        for (size_t i = 0; i < frequencyHz.size(); ++i)
         {
-            // std::unique_ptr<BiquadDSPKernel> responseKernel(new BiquadDSPKernel(this));
-            // responseKernel->getFrequencyResponse(r, nFrequencies, frequencyHz, magResponse, phaseResponse);
-            //biquadProcessor()->getFrequencyResponse(r, n, &frequencyHz[0], &magResponse[0], &phaseResponse[0]);
+            const float hz = frequencyHz[i];
+            if (!std::isfinite(hz) || hz < 0.0f || hz > nyquist)
+            {
+                magResponse[i] = std::numeric_limits<float>::quiet_NaN();
+                phaseResponse[i] = std::numeric_limits<float>::quiet_NaN();
+                continue;
+            }
+            const float probeFrequency = static_cast<float>(hz / nyquist);
+            float mag = 0.0f;
+            float phase = 0.0f;
+            probe.getFrequencyResponse(1, &probeFrequency, &mag, &phase);
+            magResponse[i] = mag;
+            phaseResponse[i] = phase;
         }
     }
 

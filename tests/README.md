@@ -699,7 +699,15 @@ equal-power/inverse-distance gains, and direct NumPy convolution.
   - `BiquadFilterNode`: low/high/band-pass, shelves, peaking, notch, all-pass
     coefficient formulas follow the W3C/WebKit biquad table; `FILTER_NONE`
     bypass is a LabSound extension, and per-block de-zippered coefficient
-    updates are implementation-specific.
+    updates are implementation-specific. W3C `lowshelf`/`highshelf` fix the
+    shelf slope at `S=1` and therefore ignore `Q` (and are flat at the default
+    `gain=0`); this behavior is pinned by tests. `LOWSHELF_Q`/`HIGHSHELF_Q`
+    are LabSound extensions using the `alpha_Q = sin(w0)/(2Q)` shelf variant
+    proposed in the still-open W3C shelf-Q discussion
+    (WebAudio/web-audio-api#2428), preserving the standard types unchanged.
+    `getFrequencyResponse` evaluates the current parameter values for every
+    filter type, returns NaN outside `[0, sampleRate/2]`, and rejects
+    mismatched array lengths.
   - `StereoPannerNode`: mono and stereo equal-power pan formulas and `[-1,1]`
     clamping match the W3C spec.
   - `PannerNode`: EqualPower azimuth pan law and linear/inverse/exponential
@@ -1225,10 +1233,15 @@ interposition/quarantine changes accounting) while metrics are still reported.
   short times to observe attack/sustain/release and tail decay.
 - **BiquadFilter (`BiquadFilter_1_0`, `biquadfilter_node_smoke_test`)** — one
   input/one output; source -> filter -> destination. `type` enum setting
-  (None = bypass/pass-through, Low/High/Band Pass, shelves, Peaking, Notch,
-  All Pass; default Low Pass), frequency (350), Q (1), gain (0), detune (0)
-  params. Fixed `FilterType::NONE` to explicitly copy input to output instead
-  of leaving stale coefficients from the previous type.
+  (None = bypass/pass-through, Low/High/Band Pass, Low/High Shelf, Peaking,
+  Notch, All Pass, plus LabSound Low Shelf Q / High Shelf Q extensions;
+  default Low Pass), frequency (350), Q (1), gain (0), detune (0) params.
+  Fixed `FilterType::NONE` to explicitly copy input to output instead of
+  leaving stale coefficients from the previous type. `biquadfilter_node_oracle_test`
+  also verifies shelf gain polarity/plateaus (`lowshelf` boosts/cuts lows,
+  `highshelf` highs), flat default `gain=0` shelves, W3C shelf Q-ignoring,
+  Q-shelf transition-shape control, and analytic `getFrequencyResponse`
+  magnitude/phase plus out-of-range NaN and length-mismatch errors.
 - **Convolver (`Convolver_1_0`, `convolver_node_smoke_test`)** — one input/one
   output; source -> convolver -> destination. Supply a synthetic impulse via
   `setImpulse(bus)` (clones/scales it and starts the scheduled node);

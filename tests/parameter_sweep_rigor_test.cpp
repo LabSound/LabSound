@@ -792,7 +792,7 @@ int main()
     }
     if (biquadSpec)
     {
-        for (uint32_t type = 0; type <= 8; ++type)
+        for (uint32_t type = 0; type < static_cast<uint32_t>(_FilterTypeCount); ++type)
         {
             runSettingCase(*biquadSpec, "BiquadFilter type=" + std::to_string(type), 512,
                            [type](AudioNode & n) {

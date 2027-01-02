@@ -249,6 +249,88 @@ void Biquad::setHighShelfParams(double frequency, double dbGain)
     }
 }
 
+void Biquad::setLowShelfQParams(double frequency, double Q, double dbGain)
+{
+    // Clip frequencies to between 0 and 1, inclusive.
+    frequency = std::max(0.0, std::min(frequency, 1.0));
+    // Keep the shelf stable and finite for non-positive/out-of-range Q values.
+    Q = std::max(Q, 1.0e-4);
+
+    double A = pow(10.0, dbGain / 40);
+
+    if (frequency == 1)
+    {
+        // The z-transform is a constant gain.
+        setNormalizedCoefficients(A * A, 0, 0,
+                                  1, 0, 0);
+    }
+    else if (frequency > 0)
+    {
+        double w0 = static_cast<double>(LAB_PI) * frequency;
+        double alpha = sin(w0) / (2 * Q);
+        double k = cos(w0);
+        double k2 = 2 * sqrt(A) * alpha;
+        double aPlusOne = A + 1;
+        double aMinusOne = A - 1;
+
+        double b0 = A * (aPlusOne - aMinusOne * k + k2);
+        double b1 = 2 * A * (aMinusOne - aPlusOne * k);
+        double b2 = A * (aPlusOne - aMinusOne * k - k2);
+        double a0 = aPlusOne + aMinusOne * k + k2;
+        double a1 = -2 * (aMinusOne + aPlusOne * k);
+        double a2 = aPlusOne + aMinusOne * k - k2;
+
+        setNormalizedCoefficients(b0, b1, b2, a0, a1, a2);
+    }
+    else
+    {
+        // When frequency is 0, the z-transform is 1.
+        setNormalizedCoefficients(1, 0, 0,
+                                  1, 0, 0);
+    }
+}
+
+void Biquad::setHighShelfQParams(double frequency, double Q, double dbGain)
+{
+    // Clip frequencies to between 0 and 1, inclusive.
+    frequency = std::max(0.0, std::min(frequency, 1.0));
+    // Keep the shelf stable and finite for non-positive/out-of-range Q values.
+    Q = std::max(Q, 1.0e-4);
+
+    double A = pow(10.0, dbGain / 40);
+
+    if (frequency == 1)
+    {
+        // The z-transform is 1.
+        setNormalizedCoefficients(1, 0, 0,
+                                  1, 0, 0);
+    }
+    else if (frequency > 0)
+    {
+        double w0 = static_cast<double>(LAB_PI) * frequency;
+        double alpha = sin(w0) / (2 * Q);
+        double k = cos(w0);
+        double k2 = 2 * sqrt(A) * alpha;
+        double aPlusOne = A + 1;
+        double aMinusOne = A - 1;
+
+        double b0 = A * (aPlusOne + aMinusOne * k + k2);
+        double b1 = -2 * A * (aMinusOne + aPlusOne * k);
+        double b2 = A * (aPlusOne + aMinusOne * k - k2);
+        double a0 = aPlusOne - aMinusOne * k + k2;
+        double a1 = 2 * (aMinusOne - aPlusOne * k);
+        double a2 = aPlusOne - aMinusOne * k - k2;
+
+        setNormalizedCoefficients(b0, b1, b2, a0, a1, a2);
+    }
+    else
+    {
+        // When frequency = 0, the filter is just a gain, A^2.
+        setNormalizedCoefficients(A * A, 0, 0,
+                                  1, 0, 0);
+    }
+}
+
 void Biquad::setPeakingParams(double frequency, double Q, double dbGain)
 {
     // Clip frequencies to between 0 and 1, inclusive.

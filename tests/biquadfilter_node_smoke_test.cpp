@@ -7,8 +7,9 @@
 //  - Processor with one input and one output; minimal graph is source
 //    (OscillatorNode) -> filter -> destination. `type` is an enum AudioSetting
 //    (None, Low Pass, High Pass, Band Pass, Low Shelf, High Shelf, Peaking,
-//    Notch, All Pass); frequency (350), Q (1), gain (0), and detune (0) are
-//    AudioParams. Type None is the pass-through/bypass setting.
+//    Notch, All Pass, plus the LabSound Low Shelf Q/High Shelf Q extension);
+//    frequency (350), Q (1), gain (0), and detune (0) are AudioParams. Type
+//    None is the pass-through/bypass setting.
 #include "support/NodeTestFixture.h"
 
 #include "LabSound/LabSound.h"
@@ -91,6 +92,16 @@ int main()
     fixture.expectCapturedPeakNear(0.5, 0.02, 0, "bypass filter preserves source peak");
     fixture.expectCapturedRmsNear(0.5 / std::sqrt(2.0), 0.02, 0,
                                   "bypass filter preserves source RMS");
+
+    // Q-shelf extension names resolve through the enum setting.
+    fixture.expect(fixture.setSettingEnum("type", "Low Shelf Q"),
+                   "Low Shelf Q setting applied");
+    fixture.expect(filter && filter->type() == LOWSHELF_Q,
+                   "filter type is Low Shelf Q");
+    fixture.expect(fixture.setSettingEnum("type", "High Shelf Q"),
+                   "High Shelf Q setting applied");
+    fixture.expect(filter && filter->type() == HIGHSHELF_Q,
+                   "filter type is High Shelf Q");
 
     // Change type/params and verify parameter clamping remains finite.
     fixture.resetCapture();

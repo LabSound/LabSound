@@ -33,6 +33,9 @@ public:
     void setBandpassParams(double frequency, double Q);
     void setLowShelfParams(double frequency, double dbGain);
     void setHighShelfParams(double frequency, double dbGain);
+    // LabSound extension: shelf filters using alpha_Q = sin(w0)/(2Q).
+    void setLowShelfQParams(double frequency, double Q, double dbGain);
+    void setHighShelfQParams(double frequency, double Q, double dbGain);
     void setPeakingParams(double frequency, double Q, double dbGain);
     void setAllpassParams(double frequency, double Q);
     void setNotchParams(double frequency, double Q);
