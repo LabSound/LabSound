@@ -120,12 +120,27 @@ void LabSoundLog(int level, const char *file, int line, const char *fmt, ...) {
     return;
   }
 
+  if (L.quiet && !L.fp && !L.write) {
+    return;
+  }
+
   /* Acquire lock */
   lock();
 
-  /* Get current time */
+  /* Get current time in a thread-safe way */
   time_t t = time(NULL);
-  struct tm *lt = localtime(&t);
+  struct tm tm_buf;
+  struct tm *lt = nullptr;
+#ifdef _WIN32
+  if (localtime_s(&tm_buf, &t) == 0)
+    lt = &tm_buf;
+#else
+  lt = localtime_r(&t, &tm_buf);
+#endif
+  if (!lt) {
+    unlock();
+    return;
+  }
 
   /* Log to stderr */
   if (!L.quiet) {

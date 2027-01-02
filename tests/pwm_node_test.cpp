@@ -159,7 +159,10 @@ int main() {
                 modulated->peakHz, modulated->peakDb, upper, lower,
                 carrierOnly->atHz(carrierHz + modHz),
                 carrierOnly->atHz(carrierHz - modHz));
-    check(upper > -55.0 && lower > -55.0,
+    // Compare relative to the carrier peak: Analyser FFT backends (Accelerate
+    // vs kissfft) differ in absolute dB scaling, so only the relative
+    // sideband-to-carrier signature is portable.
+    check(upper > modulated->peakDb - 55.0 && lower > modulated->peakDb - 55.0,
           "PWM modulation sidebands present at fc +/- fm");
     check(upper > carrierOnly->atHz(carrierHz + modHz) + 20.0 &&
               lower > carrierOnly->atHz(carrierHz - modHz) + 20.0,

@@ -812,13 +812,36 @@ int main()
         }
         for (uint32_t preset = 0; preset <= 9; ++preset)
         {
-            // Random presets use libc rand(); assert only finite/bounded/clamped
-            // invariants (exact determinism is covered by baseline tests).
-            runSettingCase(*sfxrSpec, "SFXR preset=" + std::to_string(preset), 512,
-                           [preset](AudioNode & n) {
-                               n.setting("preset")->setUint32(preset);
-                           },
-                           1.0f);
+            // Presets/mutate/randomize use libc rand(); assert finite/bounded/
+            // clamped invariants. A random draw can yield a zero-length
+            // sustain/decay envelope, whose documented baseline quirk can emit
+            // NaN transition frames (platform-dependent rand sequences).
+            const std::string label = "SFXR preset=" + std::to_string(preset);
+            SweepFixture fixture(*sfxrSpec, Config(48000.0f, 1, 128));
+            fixture.expect(fixture.setUp(), label + " setUp: " + fixture.error());
+            fixture.node()->setting("preset")->setUint32(preset);
+            fixture.render(512);
+            fixture.expectCapturedFrames(512, label + " exact frames");
+            auto * sfxr = static_cast<SfxrNode *>(fixture.node());
+            const auto zeroLength = [](float p) { return p * p * 100000.0f < 1.0f; };
+            const bool zeroEnvelope =
+                zeroLength(sfxr->sustainTime()->value()) ||
+                zeroLength(sfxr->decayTime()->value());
+            const AudioMetrics metrics = fixture.capturedMetrics();
+            if (zeroEnvelope)
+            {
+                fixture.expect(!metrics.hasInf,
+                               label + " no Inf (zero-envelope NaN quirk allowed)");
+                fixture.expect(PeakInRange(fixture.captured(), 0, 512, 0) <= 1.0,
+                               label + " finite samples clamped");
+            }
+            else
+            {
+                fixture.expectCapturedFinite(label + " finite");
+                fixture.expect(fixture.capturedPeak(0) <= 1.0, label + " bounded/clamped");
+            }
+            fixture.tearDown();
+            totalFailures += fixture.failures();
         }
     }
     if (pannerSpec)

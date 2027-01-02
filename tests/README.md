@@ -306,7 +306,10 @@ required):
   using FFT nodes; non-FFT graphs are unaffected.
 - **Concurrent default logging.** The process-global `LabSoundLog` state is not
   locked unless a lock callback is installed; install one or quiet logging
-  (`log_set_quiet(1)`) in multithreaded tests/apps.
+  (`log_set_quiet(1)`) in multithreaded tests/apps. Timestamp conversion is
+  thread-safe (`localtime_r`/`localtime_s`) and quiet logging with no file/write
+  sink returns before formatting, but logger configuration/lock setup still
+  requires external synchronization.
 
 ### Sanitizer build configurations and waiver policy
 
@@ -1093,7 +1096,10 @@ interposition/quarantine changes accounting) while metrics are still reported.
     yields one NaN transition frame at the attack/sustain boundary; `decay`
     length 0 yields two NaN frames; attack=sustain=decay=0 yields three NaN
     frames then silence (tests characterize this rather than requiring
-    finite output for zero-length sustain/decay).
+    finite output for zero-length sustain/decay). Random/mutate/randomize
+    presets use libc `rand()`, so a platform-dependent draw can also hit a
+    zero-length sustain/decay envelope; those cases assert bounded/no-Inf and
+    allow the documented NaN transition frames.
   - Filters/phaser quirks: lowpass cutoff `1` bypasses (`fltp=sample`);
     otherwise state-variable filter with `fltw=cutoff^3*0.1`, swept by
     `1 + lpFilterCutoffSweep*1e-4` per frame, and
