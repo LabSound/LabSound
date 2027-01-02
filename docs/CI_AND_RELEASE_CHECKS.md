@@ -9,8 +9,8 @@ in `docs/SUPPORT_MATRIX.md`.
 
 | Workflow / job | Runner | Configurations | What it runs / proves |
 | --- | --- | --- | --- |
-| `.github/workflows/cmake-macos.yml` — `test` | `macos-14` (macOS arm64) | `Debug`, `Release` | Full CTest suite: smoke/oracle/regression, parameter sweep, golden corpus gate, soak, sanitizer-policy-free default build, realtime callback audit, HRTF objective quality, codec/media I/O, resource/performance budgets, texture/CLI tests, and the pinned-upgrade metadata check before configure |
-| `.github/workflows/cmake-macos.yml` — `library-only` | `macos-14` (macOS arm64) | `Release` | `LABSOUND_BUILD_TESTS=OFF`, `LABSOUND_BUILD_TOOLS=OFF`, `--target install`; verifies installed headers and library artifacts (consumer/library build mode) |
+| `.github/workflows/cmake-macos.yml` — `test` | `macos-latest` (macOS hosted runner) | `Debug`, `Release` | Full CTest suite: smoke/oracle/regression, parameter sweep, golden corpus gate, soak, sanitizer-policy-free default build, realtime callback audit, HRTF objective quality, codec/media I/O, resource/performance budgets, texture/CLI tests, and the pinned-upgrade metadata check before configure |
+| `.github/workflows/cmake-macos.yml` — `library-only` | `macos-latest` (macOS hosted runner) | `Release` | `LABSOUND_BUILD_TESTS=OFF`, `LABSOUND_BUILD_TOOLS=OFF`, `--target install`; verifies installed headers and library artifacts (consumer/library build mode) |
 | `.github/workflows/cmake-ubuntu.yml` — `test` | `ubuntu-latest` (Linux x86_64) | `Debug`, `Release` | Installs PulseAudio headers and runs the full CTest suite as above |
 | `.github/workflows/cmake-ubuntu.yml` — `library-only` | `ubuntu-latest` (Linux x86_64) | `Release` | Library-only build/install mode as above |
 | `.github/workflows/pinned-upgrade-gate.yml` — `pinned-gate` | `ubuntu-latest` | Default branch/PR | `python3 tests/tools/verify_pinned_gate.py`: dependency pins, golden baseline commit existence/ancestry, tolerance policy/scenario artifacts, required matrix/workflow guardrails |

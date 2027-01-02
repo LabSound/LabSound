@@ -7,8 +7,8 @@ env:
 
 jobs:
   test:
-    # macOS arm64 hosted runner: full suite in Debug and Release.
-    runs-on: macos-14
+    # macOS hosted runner: full suite in Debug and Release.
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +36,7 @@ jobs:
 
   library-only:
     # Library build mode: tests/tools disabled, installable artifacts only.
-    runs-on: macos-14
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
