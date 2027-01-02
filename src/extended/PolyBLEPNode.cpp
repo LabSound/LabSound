@@ -85,6 +85,15 @@ class lab::PolyBlepImpl
         return amplitude * std::sin(LAB_TAU * t);
     }
 
+    double fallingSaw() const
+    {
+        double _t = t;
+        _t -= bitwise_or_zero(_t);
+        double y = -2 * _t;
+        y += blep(_t, freqInSecondsPerSample);
+        return amplitude * y;
+    }
+
     double tri() const
     {
         double t1 = t + 0.25;
@@ -350,6 +359,7 @@ public:
             case PolyBLEPType::TRAPEZOID_FIXED: return trap();
             case PolyBLEPType::TRAPEZOID_VARIABLE: return trap2();
             case PolyBLEPType::SINE: return sine();
+            case PolyBLEPType::FALLING_SAWTOOTH: return fallingSaw();
             default: return 0.0;
         }
     }
@@ -387,12 +397,14 @@ public:
 static char const * const s_polyblep_types[] = {
     "Triangle", "Square", "Rectangle", "Sawtooth", "Ramp", "Modified_Triangle", "Modified_Square", "Half Wave Rectified Sine",
     "Full Wave Rectified Sine", "Triangular Pulse", "Trapezoid Fixed", "Trapezoid Variable", "Sine",
+    "Falling Sawtooth",
     nullptr};
 
 static AudioParamDescriptor s_pbParams[] = {
     {"frequency",  "FREQ", 440, 0, 100000},
     {"detune",     "DTUN",   0, -4800, 4800},
-    {"amplitude",  "AMPL",   1, 0, 100000}, nullptr };
+    {"amplitude",  "AMPL",   1, 0, 100000},
+    {"bias",       "BIAS",   0, -1000000, 100000}, nullptr };
 static AudioSettingDescriptor s_pbSettings[] = {{"type", "TYPE", SettingType::Enum, s_polyblep_types}, nullptr};
 
 AudioNodeDescriptor * PolyBLEPNode::desc()
@@ -402,15 +414,21 @@ AudioNodeDescriptor * PolyBLEPNode::desc()
 }
 
 PolyBLEPNode::PolyBLEPNode(AudioContext & ac)
-    : AudioScheduledSourceNode(ac, *desc())
+    : PolyBLEPNode(ac, *desc())
+{
+}
+
+PolyBLEPNode::PolyBLEPNode(AudioContext & ac, AudioNodeDescriptor const & descriptor)
+    : AudioScheduledSourceNode(ac, descriptor)
 {
     m_type = setting("type");
     m_frequency = param("frequency");
     m_detune = param("detune");
     m_amplitude = param("amplitude");
+    m_bias = param("bias");
 
-    m_type->setValueChanged([this]() { 
-        setType(PolyBLEPType(m_type->valueUint32())); 
+    m_type->setValueChanged([this]() {
+        setType(PolyBLEPType(m_type->valueUint32()));
     });
 
     polyblep.reset(new PolyBlepImpl(ac.sampleRate()));
@@ -425,12 +443,28 @@ PolyBLEPNode::~PolyBLEPNode()
 
 PolyBLEPType PolyBLEPNode::type() const
 {
-    return PolyBLEPType(m_type->valueUint32());
+    return PolyBLEPType(waveformSettingIndex());
 }
 
 void PolyBLEPNode::setType(PolyBLEPType type)
 {
     m_type->setUint32(static_cast<uint32_t>(type));
+}
+
+PolyBLEPType PolyBLEPNode::mappedWaveformType() const
+{
+    return PolyBLEPType(waveformSettingIndex());
+}
+
+int PolyBLEPNode::waveformSettingIndex() const
+{
+    return m_type ? static_cast<int>(m_type->valueUint32()) : 0;
+}
+
+void PolyBLEPNode::setWaveformSettingIndex(uint32_t index)
+{
+    if (m_type)
+        m_type->setUint32(index);
 }
 
 void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int offset, int count)
@@ -446,7 +480,7 @@ void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int of
     const float sample_rate = r.context()->sampleRate();
     polyblep->setSampleRate(sample_rate);
 
-    if (count <= 0)
+    if (count <= 0 || waveformRendersSilence())
     {
         outputBus->zero();
         return;
@@ -459,6 +493,7 @@ void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int of
     if (neededFrames > m_phaseIncrements.size()) m_phaseIncrements.allocate(neededFrames);
     if (neededFrames > m_detuneValues.size()) m_detuneValues.allocate(neededFrames);
     if (neededFrames > m_amplitudeValues.size()) m_amplitudeValues.allocate(neededFrames);
+    if (neededFrames > m_biasValues.size()) m_biasValues.allocate(neededFrames);
 
     // Frequency (Hz) with optional sample-accurate automation/modulation.
     float * phaseIncrements = m_phaseIncrements.data();
@@ -506,10 +541,28 @@ void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int of
             amplitudes[i] = safeAmp;
     }
 
+    // Bias with optional sample-accurate automation/modulation.
+    float * biases = m_biasValues.data();
+    if (m_bias->hasSampleAccurateValues())
+    {
+        m_bias->calculateSampleAccurateValues(r, biases, endFrame);
+        for (int i = quantumFrameOffset; i < endFrame; ++i)
+            if (!std::isfinite(biases[i]))
+                biases[i] = 0.0f;
+    }
+    else
+    {
+        m_bias->smooth(r);
+        const float bias = m_bias->smoothedValue();
+        const float safeBias = std::isfinite(bias) ? bias : 0.0f;
+        for (int i = quantumFrameOffset; i < endFrame; ++i)
+            biases[i] = safeBias;
+    }
+
     // Calculate and write the active frames; frames outside [offset, offset + count)
     // are zeroed by AudioNode's scheduling preamble.
     float * destination = outputBus->channel(0)->mutableData();
-    polyblep->setWaveform(static_cast<PolyBLEPType>(m_type->valueUint32()));
+    polyblep->setWaveform(mappedWaveformType());
 
     for (int i = quantumFrameOffset; i < endFrame; ++i)
     {
@@ -525,7 +578,7 @@ void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int of
                 increment = std::min(detunedHz / static_cast<double>(sample_rate), 0.5);
         }
         polyblep->setFrequencyInSecondsPerSample(increment);
-        destination[i] = amplitudes[i] * static_cast<float>(polyblep->getPhaseAndIncrement());
+        destination[i] = biases[i] + amplitudes[i] * static_cast<float>(polyblep->getPhaseAndIncrement());
     }
 
     outputBus->clearSilentFlag();

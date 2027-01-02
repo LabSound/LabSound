@@ -1,8 +1,9 @@
 // supersaw_node_oracle_test.cpp
 //
 // Independent oracle tests for SupersawNode (SuperSaw_1_0):
-//  - sawCount=1 output matches an analytic sawtooth oscillator;
-//  - sawCount/frequency/detune voice-mix reference (sum of detuned saws / n);
+//  - sawCount=1 output matches a band-limited PolyBLEP sawtooth oscillator;
+//  - sawCount/frequency/detune voice-mix reference (sum of detuned band-limited
+//    PolyBLEP saws / n);
 //  - spectral spread grows with detune and level/RMS consistency holds;
 //  - start/stop/restart and parameter extremes stay finite/bounded.
 #include "support/NodeTestFixture.h"
@@ -54,27 +55,40 @@ public:
     bool autoStart = true;
 };
 
-// Analytic sum of n detuned descending sawtooths divided by n, using the same
-// single-precision phase-accumulator convention as the ideal oscillator model.
+double SupersawWrap01(double x) { return x - std::floor(x); }
+
+double SupersawBlep(double t, double dt)
+{
+    if (t < dt)
+        return -std::pow(t / dt - 1.0, 2.0);
+    if (t > 1.0 - dt)
+        return std::pow((t - 1.0) / dt + 1.0, 2.0);
+    return 0.0;
+}
+
+// Analytic sum of n detuned descending band-limited PolyBLEP sawtooths divided
+// by n. This mirrors OscillatorNode SAWTOOTH -> PolyBLEP RAMP.
 std::vector<float> ReferenceSupersaw(uint32_t sawCount, double freq, double detuneCents,
                                      int frames, int sr)
 {
     std::vector<float> out(static_cast<size_t>(frames), 0.0f);
     if (sawCount == 0)
         return out;
-    const float pi = static_cast<float>(kPi);
-    const float twoPi = 2.f * pi;
     std::vector<double> phase(static_cast<size_t>(sawCount), 0.0);
-    std::vector<float> inc(static_cast<size_t>(sawCount), 0.0f);
+    std::vector<double> increment(static_cast<size_t>(sawCount), 0.0);
+    const float freqF = static_cast<float>(freq);
+    const float detuneF = static_cast<float>(detuneCents);
     for (uint32_t i = 0; i < sawCount; ++i)
     {
-        double det = 0.0;
+        float voiceDetune = 0.0f;
         if (sawCount > 1)
-            det = -detuneCents + double(i) * (2.0 * detuneCents / double(sawCount - 1));
-        float baseInc = static_cast<float>(
-            2.f * pi * static_cast<float>(freq) / static_cast<float>(sr));
-        float scale = (std::fabs(det) > 0.01) ? std::pow(2.f, float(det) / 1200.f) : 1.f;
-        inc[static_cast<size_t>(i)] = baseInc * scale;
+        {
+            const float n = detuneF / static_cast<float>(sawCount - 1);
+            voiceDetune = -detuneF + static_cast<float>(i) * 2.0f * n;
+        }
+        const double hz = static_cast<double>(freqF) *
+                          std::pow(2.0, static_cast<double>(voiceDetune) / 1200.0);
+        increment[static_cast<size_t>(i)] = hz / static_cast<double>(sr);
     }
     const float invN = 1.0f / float(sawCount);
     for (int n = 0; n < frames; ++n)
@@ -82,12 +96,12 @@ std::vector<float> ReferenceSupersaw(uint32_t sawCount, double freq, double detu
         float sum = 0.0f;
         for (uint32_t i = 0; i < sawCount; ++i)
         {
-            const float value = static_cast<float>(
-                1.0 - double(phase[static_cast<size_t>(i)]) / double(pi));
-            sum += value;
-            phase[static_cast<size_t>(i)] += double(inc[static_cast<size_t>(i)]);
-            if (phase[static_cast<size_t>(i)] > double(twoPi))
-                phase[static_cast<size_t>(i)] -= double(twoPi);
+            const double t = SupersawWrap01(phase[static_cast<size_t>(i)]);
+            const double dt = increment[static_cast<size_t>(i)];
+            double y = 1.0 - 2.0 * t;
+            y += SupersawBlep(t, dt);
+            sum += static_cast<float>(y);
+            phase[static_cast<size_t>(i)] = SupersawWrap01(phase[static_cast<size_t>(i)] + dt);
         }
         out[static_cast<size_t>(n)] = sum * invN;
     }

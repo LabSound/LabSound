@@ -121,26 +121,23 @@ public:
     std::shared_ptr<ConstantSourceNode> modulatorConstant;
 };
 
-// Pure test-side discrete-time sine model. The PWM oracle targets the
-// comparator node; its input-signal reference uses single-precision phase
-// accumulation (the ordinary naive wavetable/phase-accumulator convention) so
-// tiny phase-accumulator rounding does not masquerade as a PWM defect.
+// Pure test-side discrete-time sine model matching the LabSound OscillatorNode
+// -> PolyBLEP SINE path (double-precision normalized phase increment). The PWM
+// oracle targets the comparator node, so its input-signal reference uses the
+// same double-precision phase convention to avoid masquerading phase rounding
+// as a PWM defect.
 void GenerateDiscreteSine(double hz, double amplitude, int frames, int sampleRate,
                           std::vector<float> & out)
 {
     out.assign(static_cast<size_t>(frames), 0.0f);
-    const float pi = static_cast<float>(kPi);
-    const float twoPi = 2.f * pi;
-    const float increment = static_cast<float>(
-        2.f * pi * static_cast<float>(hz) / static_cast<float>(sampleRate));
-    double phase = 0.0;
+    const double dt = hz / double(sampleRate);
+    double t = 0.0;
     for (int i = 0; i < frames; ++i)
     {
         out[static_cast<size_t>(i)] =
-            static_cast<float>(static_cast<float>(amplitude) * static_cast<float>(std::sin(phase)));
-        phase += increment;
-        if (phase > twoPi)
-            phase -= twoPi;
+            static_cast<float>(amplitude * std::sin(2.0 * kPi * t));
+        t += dt;
+        t -= std::floor(t);
     }
 }
 

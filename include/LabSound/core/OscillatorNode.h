@@ -4,62 +4,96 @@
 #ifndef OscillatorNode_h
 #define OscillatorNode_h
 
+#include "LabSound/core/AudioNodeDescriptor.h"
 #include "LabSound/core/AudioParam.h"
-#include "LabSound/core/AudioScheduledSourceNode.h"
+#include "LabSound/core/AudioParamDescriptor.h"
+#include "LabSound/core/AudioSettingDescriptor.h"
 #include "LabSound/core/Macros.h"
-#include "LabSound/core/PeriodicWave.h"
+#include "LabSound/extended/PolyBLEPNode.h"
 
 namespace lab
 {
 
-class AudioBus;
 class AudioContext;
-class AudioSetting;
 
-// params: frequency, detune, amplitude, and bias
-// settings: type
-//
+// OscillatorNode is a thin compatibility subclass of PolyBLEPNode. It keeps
+// the Oscillator_1_0 type/setting names and maps them onto the shared
+// band-limited PolyBLEP synthesis implementation.
 
-// @TODO add duty param for the square wave to complete the oscillator, default value is 0.5
-
-class OscillatorNode : public AudioScheduledSourceNode
+class OscillatorNode : public PolyBLEPNode
 {
-    double phase = 0.0;
-    virtual double tailTime(ContextRenderLock & r) const override { return 0; }
-    virtual double latencyTime(ContextRenderLock & r) const override { return 0; }
-    virtual bool propagatesSilence(ContextRenderLock & r) const override;
-    std::shared_ptr<AudioSetting> m_type;
+protected:
+    PolyBLEPType mappedWaveformType() const override
+    {
+        switch (type())
+        {
+            case SINE:
+            case FAST_SINE:
+                return PolyBLEPType::SINE;
+            case SQUARE:
+                return PolyBLEPType::SQUARE;
+            case SAWTOOTH:
+                return PolyBLEPType::RAMP;
+            case FALLING_SAWTOOTH:
+                return PolyBLEPType::FALLING_SAWTOOTH;
+            case TRIANGLE:
+                return PolyBLEPType::TRIANGLE;
+            case OSCILLATOR_NONE:
+            case CUSTOM:
+            default:
+                return PolyBLEPType::SINE;
+        }
+    }
+
+    bool waveformRendersSilence() const override
+    {
+        const OscillatorType t = type();
+        return t == OSCILLATOR_NONE || t == CUSTOM;
+    }
 
 public:
-    OscillatorNode(AudioContext& ac);
-    virtual ~OscillatorNode();
+    OscillatorNode(AudioContext& ac)
+        : PolyBLEPNode(ac, *desc())
+    {
+        setType(SINE);
+    }
+
+    virtual ~OscillatorNode() = default;
 
     static const char* static_name() { return "Oscillator"; }
     virtual const char* name() const override { return static_name(); }
-    static AudioNodeDescriptor * desc();
 
-    virtual void process(ContextRenderLock &, int bufferSize) override;
-    virtual void reset(ContextRenderLock &) override { }
+    static AudioNodeDescriptor * desc()
+    {
+        static char const * const s_types[] = {
+            "None", "Sine", "FastSine", "Square", "Sawtooth",
+            "Falling Sawtooth", "Triangle", "Custom", nullptr};
+        static AudioParamDescriptor s_params[] = {
+            {"frequency", "FREQ", 440.0, 0.0, 100000.0},
+            {"detune",    "DTUN",   0.0, -4800.0, 4800.0},
+            {"amplitude", "AMPL",   1.0, 0.0, 100000.0},
+            {"bias",      "BIAS",   0.0, -1000000.0, 100000.0},
+            nullptr};
+        static AudioSettingDescriptor s_settings[] = {
+            {"type", "TYPE", SettingType::Enum, s_types}, nullptr};
+        static AudioNodeDescriptor d {s_params, s_settings, 1};
+        return &d;
+    }
 
-    OscillatorType type() const;
-    void setType(OscillatorType type);
+    OscillatorType type() const
+    {
+        return static_cast<OscillatorType>(waveformSettingIndex());
+    }
 
-    std::shared_ptr<AudioParam> amplitude() { return m_amplitude; }
-    std::shared_ptr<AudioParam> frequency() { return m_frequency; }
-    std::shared_ptr<AudioParam> detune() { return m_detune; }
-    std::shared_ptr<AudioParam> bias() { return m_bias; }
+    void setType(OscillatorType type)
+    {
+        setWaveformSettingIndex(static_cast<uint32_t>(type));
+    }
 
-    std::shared_ptr<AudioParam> m_amplitude; // default 1.0
-    std::shared_ptr<AudioParam> m_frequency; // hz
-    std::shared_ptr<AudioParam> m_bias;      // default 0.0
-    std::shared_ptr<AudioParam> m_detune;    // Detune value in Cents.
-
-    void process_oscillator(ContextRenderLock & r, int bufferSize, int offset, int count);
-
-    AudioFloatArray m_phaseIncrements;
-    AudioFloatArray m_biasValues;
-    AudioFloatArray m_detuneValues;
-    AudioFloatArray m_amplitudeValues;
+    void process_oscillator(ContextRenderLock & r, int bufferSize, int offset, int count)
+    {
+        processPolyBLEP(r, bufferSize, offset, count);
+    }
 };
 
 }  // namespace lab

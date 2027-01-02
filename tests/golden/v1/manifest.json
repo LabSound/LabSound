@@ -1,6 +1,6 @@
 {
   "corpus_version": 1,
-  "labsound_commit": "ab05c6a6a4d039b2df6f530638e49d7c90dc9e06",
+  "labsound_commit": "4284bb2fb8b7f0466134941686a7d5f4471de0c2",
   "sample_rate": 48000,
   "tolerance_policy": {
     "audio_max_abs_error": 0.0002,

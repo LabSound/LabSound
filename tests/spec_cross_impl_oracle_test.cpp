@@ -7,17 +7,19 @@
 //
 // Reference categories:
 //  - W3C Web Audio / analytic spec-derived: Gain linear law, Oscillator
-//    ideal waveform formulas (sine/square/saw/triangle), Biquad W3C/WebKit
-//    coefficient impulse responses, StereoPanner equal-power law, Panner
-//    equal-power + inverse-distance law, Delay linear-interpolated delay,
-//    Convolver linear convolution (compared after the documented LabSound
-//    8192-frame partition latency).
+//    ideal sine reference plus independent analytic PolyBLEP references for
+//    band-limited square/sawtooth/triangle, Biquad W3C/WebKit coefficient
+//    impulse responses, StereoPanner equal-power law, Panner equal-power +
+//    inverse-distance law, Delay linear-interpolated delay, Convolver linear
+//    convolution (compared after the documented LabSound 8192-frame partition
+//    latency).
 //  - LabSound-specific extensions/quirks (documented in tests/README.md, not
-//    claimed as W3C behavior): naive non-band-limited square/saw/triangle
-//    oscillator waveforms, Oscillator FAST_SINE/FALLING_SAWTOOTH/Custom modes,
-//    Convolver normalization calibration/partition latency, and all ad hoc
-//    nodes (ADSR, SFXR, PeakComp, DynamicsCompressor, Noise, PolyBLEP,
-//    SuperSaw, PWM, SampledAudio scheduling/resampling details, HRTF).
+//    claimed as W3C behavior): PolyBLEP band-limited (not alias-free)
+//    square/sawtooth/triangle oscillator approximations, Oscillator
+//    FAST_SINE/FALLING_SAWTOOTH/Custom modes, Convolver normalization
+//    calibration/partition latency, and all ad hoc nodes (ADSR, SFXR,
+//    PeakComp, DynamicsCompressor, Noise, PolyBLEP, SuperSaw, PWM,
+//    SampledAudio scheduling/resampling details, HRTF).
 #include "support/NodeTestFixture.h"
 #include "support/ReferenceOracle.h"
 
@@ -92,6 +94,76 @@ public:
     float amplitude = 0.5f;
     float bias = 0.0f;
 };
+
+double Wrap01(double x)
+{
+    return x - std::floor(x);
+}
+
+double BandLimitedBlep(double t, double dt)
+{
+    if (t < dt)
+        return -std::pow(t / dt - 1.0, 2.0);
+    if (t > 1.0 - dt)
+        return std::pow((t - 1.0) / dt + 1.0, 2.0);
+    return 0.0;
+}
+
+double BandLimitedBlamp(double t, double dt)
+{
+    if (t < dt)
+    {
+        t = t / dt - 1.0;
+        return -1.0 / 3.0 * t * t * t;
+    }
+    if (t > 1.0 - dt)
+    {
+        t = (t - 1.0) / dt + 1.0;
+        return 1.0 / 3.0 * t * t * t;
+    }
+    return 0.0;
+}
+
+// Independent analytic PolyBLEP references for the OscillatorNode mapping:
+// SQUARE -> PolyBLEP square, SAWTOOTH -> descending PolyBLEP ramp,
+// TRIANGLE -> PolyBLEP triangle.
+std::vector<float> BandLimitedOscillatorReference(OscillatorType type, double hz,
+                                                  double amp, int frames, double sr)
+{
+    std::vector<float> out(static_cast<size_t>(frames), 0.0f);
+    const double dt = hz / sr;
+    double t = 0.0;
+    for (int i = 0; i < frames; ++i)
+    {
+        double y = 0.0;
+        if (type == SQUARE)
+        {
+            const double t2 = Wrap01(t + 0.5);
+            y = (t < 0.5) ? 1.0 : -1.0;
+            y += BandLimitedBlep(t, dt) - BandLimitedBlep(t2, dt);
+        }
+        else if (type == SAWTOOTH)
+        {
+            const double tt = Wrap01(t);
+            y = 1.0 - 2.0 * tt;
+            y += BandLimitedBlep(tt, dt);
+        }
+        else if (type == TRIANGLE)
+        {
+            const double t1 = Wrap01(t + 0.25);
+            const double t2 = Wrap01(t + 0.75);
+            y = t * 4.0;
+            if (y >= 3.0)
+                y -= 4.0;
+            else if (y > 1.0)
+                y = 2.0 - y;
+            y += 4.0 * dt * (BandLimitedBlamp(t1, dt) - BandLimitedBlamp(t2, dt));
+        }
+        out[static_cast<size_t>(i)] = static_cast<float>(amp * y);
+        t = Wrap01(t + dt);
+    }
+    return out;
+}
 
 class GainRefFixture : public NodeTestFixture
 {
@@ -372,8 +444,9 @@ int main()
         }
     }
 
-    // Oscillator ideal waveform references (W3C/analytic laws; LabSound uses
-    // naive non-band-limited waveforms for square/saw/triangle).
+    // Oscillator references: sine matches the checked-in ideal spec export;
+    // square/sawtooth/triangle match independent band-limited analytic PolyBLEP
+    // references (OscillatorNode is a PolyBLEPNode subclass for issue #195).
     {
         struct WaveCase
         {
@@ -383,15 +456,13 @@ int main()
         };
         const WaveCase waves[] = {
             {SINE, "osc_sine_440_48000", "spec reference sine"},
-            {SQUARE, "osc_square_440_48000", "ideal reference square"},
-            {SAWTOOTH, "osc_sawtooth_440_48000", "ideal reference sawtooth"},
-            {TRIANGLE, "osc_triangle_440_48000", "ideal reference triangle"},
+            {SQUARE, nullptr, "band-limited reference square"},
+            {SAWTOOTH, nullptr, "band-limited reference sawtooth"},
+            {TRIANGLE, nullptr, "band-limited reference triangle"},
         };
         for (const WaveCase & w : waves)
         {
             int loadFailures = 0;
-            const ReferenceExport reference = LoadExportOrEmpty(w.exportName, loadFailures);
-            totalFailures += loadFailures;
             OscillatorRefFixture fixture;
             fixture.type = w.type;
             fixture.frequency = 440.0f;
@@ -400,7 +471,26 @@ int main()
                            std::string(w.label) + " fixture sets up: " + fixture.error());
             fixture.render(256);
             fixture.expectCapturedFinite(std::string(w.label) + " finite");
-            fixture.expectCapturedMatchesReference(reference, 2e-3f, w.label);
+            if (w.exportName)
+            {
+                const ReferenceExport reference =
+                    LoadExportOrEmpty(w.exportName, loadFailures);
+                totalFailures += loadFailures;
+                fixture.expectCapturedMatchesReference(reference, 2e-3f, w.label);
+            }
+            else
+            {
+                const std::vector<float> reference =
+                    BandLimitedOscillatorReference(w.type, 440.0, 0.5, 256, 48000.0);
+                const float * got = fixture.captured().channelData(0);
+                double maxErr = 0.0;
+                for (int n = 0; n < 256 && got; ++n)
+                    maxErr = std::max(maxErr, std::fabs(double(got[n]) -
+                                                       double(reference[static_cast<size_t>(n)])));
+                fixture.expect(maxErr <= 2e-3,
+                               std::string(w.label) + " maxAbsError=" +
+                                   std::to_string(maxErr));
+            }
             fixture.tearDown();
             totalFailures += fixture.failures();
         }

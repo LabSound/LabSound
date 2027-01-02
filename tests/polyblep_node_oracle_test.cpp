@@ -201,6 +201,13 @@ double ReferencePolyBlep(PolyBLEPType type, double t, double dt, double amplitud
     }
     case PolyBLEPType::SINE:
         return amplitude * std::sin(kTau * t);
+    case PolyBLEPType::FALLING_SAWTOOTH:
+    {
+        const double tt = Wrap01(t);
+        double y = -2.0 * tt;
+        y += Blep(tt, dt);
+        return amplitude * y;
+    }
     default:
         return 0.0;
     }

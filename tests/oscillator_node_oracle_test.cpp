@@ -1,22 +1,29 @@
 // oscillator_node_oracle_test.cpp
 //
-// Independent oracle tests for OscillatorNode (Oscillator_1_0):
-//  - analytic sine/fast-sine/square/saw/falling-saw/triangle waveform laws;
+// Oracle/unit tests for OscillatorNode (Oscillator_1_0), now a thin
+// compatibility subclass of PolyBLEPNode:
+//  - subclass/setting/type mapping equivalence with PolyBLEPNode waveforms,
+//    including FAST_SINE -> SINE and SAWTOOTH -> RAMP;
+//  - OscillatorType names/defaults/params/settings and NONE/CUSTOM silence;
+//  - band-limited waveform laws (fundamental/RMS/peak) and alias reduction
+//    versus naive square/sawtooth;
 //  - frequency/detune/amplitude/bias laws and extreme finite values;
 //  - output -> frequency AudioParam FM with Bessel sideband expectation;
-//  - start(when) timing, stop/restart, phase/frequency accuracy, Custom mode;
+//  - start(when) timing, stop/restart, phase/frequency accuracy;
 //  - bounded/no-NaN behavior.
 #include "support/NodeTestFixture.h"
 #include "support/AudioQuality.h"
 
 #include "LabSound/LabSound.h"
 #include "LabSound/core/OscillatorNode.h"
+#include "LabSound/extended/PolyBLEPNode.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace lab;
@@ -128,6 +135,81 @@ double BesselJ1(double x)
     return sum;
 }
 
+static_assert(std::is_base_of<PolyBLEPNode, OscillatorNode>::value,
+              "OscillatorNode must remain a PolyBLEPNode subclass");
+
+class PolyBlepReferenceFixture : public NodeTestFixture
+{
+public:
+    const char * nodeTypeId() const override { return "PolyBLEP"; }
+
+    void pinDefaults(AudioNode & node) override
+    {
+        auto & osc = static_cast<PolyBLEPNode &>(node);
+        osc.setType(type);
+        osc.frequency()->setValue(frequency);
+        osc.frequency()->resetSmoothedValue();
+        osc.detune()->setValue(detune);
+        osc.detune()->resetSmoothedValue();
+        osc.amplitude()->setValue(amplitude);
+        osc.amplitude()->resetSmoothedValue();
+        osc.bias()->setValue(bias);
+        osc.bias()->resetSmoothedValue();
+    }
+    void scheduleScenario(AudioNode & node) override
+    {
+        if (autoStart)
+            static_cast<PolyBLEPNode &>(node).start(0.0f);
+    }
+
+    PolyBLEPType type = PolyBLEPType::SINE;
+    float frequency = 440.0f;
+    float detune = 0.0f;
+    float amplitude = 0.5f;
+    float bias = 0.0f;
+    bool autoStart = true;
+};
+
+PolyBLEPType ExpectedPolyBlepType(OscillatorType type)
+{
+    switch (type)
+    {
+    case SINE:
+    case FAST_SINE:
+        return PolyBLEPType::SINE;
+    case SQUARE:
+        return PolyBLEPType::SQUARE;
+    case SAWTOOTH:
+        return PolyBLEPType::RAMP;
+    case FALLING_SAWTOOTH:
+        return PolyBLEPType::FALLING_SAWTOOTH;
+    case TRIANGLE:
+        return PolyBLEPType::TRIANGLE;
+    default:
+        return PolyBLEPType::SINE;
+    }
+}
+
+std::vector<float> NaiveAliasReference(OscillatorType type, double hz, double amp,
+                                       int frames, int sr)
+{
+    std::vector<float> out(static_cast<size_t>(frames), 0.0f);
+    const double dt = hz / double(sr);
+    double phase = 0.0;
+    for (int i = 0; i < frames; ++i)
+    {
+        double y = 0.0;
+        if (type == SQUARE)
+            y = (phase < 0.5) ? 1.0 : -1.0;
+        else
+            y = 1.0 - 2.0 * phase;
+        out[static_cast<size_t>(i)] = static_cast<float>(amp * y);
+        phase += dt;
+        phase -= std::floor(phase);
+    }
+    return out;
+}
+
 class FmFixture : public NodeTestFixture
 {
 public:
@@ -209,14 +291,11 @@ int main()
         square.expect(square.setUp(), "square oracle sets up");
         square.render(4800);
         square.expectCapturedFinite("square finite");
-        square.expectCapturedRmsNear(0.5, 0.01, 0, "square RMS ~ amplitude");
-        square.expectCapturedPeakNear(0.5, 1e-4, 0, "square peak amplitude");
-        bool squareLevels = true;
+        square.expectCapturedRmsNear(0.5, 0.03, 0, "square RMS ~ amplitude");
+        square.expect(square.capturedPeak(0) <= 0.501 &&
+                          square.capturedPeak(0) > 0.4,
+                      "square peak bounded by band-limited amplitude");
         const float * sq = square.captured().channelData(0);
-        for (int i = 0; i < 4800 && sq; ++i)
-            if (std::fabs(std::fabs(double(sq[i])) - 0.5) > 1e-4)
-                squareLevels = false;
-        square.expect(squareLevels, "square samples are +/- amplitude");
         const ToneMeasurement sqTone = MeasureTone(sq, 4800, 48000, 8192);
         square.expect(CheckToneFrequency(sqTone, 1000.0).passed, "square fundamental frequency");
         square.expect(CheckToneAmplitude(sqTone, 4.0 * 0.5 / kPi).passed,
@@ -233,7 +312,8 @@ int main()
         saw.expectCapturedFinite("saw finite");
         saw.expect(std::fabs(MeanOf(saw.captured())) < 0.02, "sawtooth zero mean");
         saw.expectCapturedRmsNear(0.5 / std::sqrt(3.0), 0.02, 0, "sawtooth RMS A/sqrt(3)");
-        saw.expectCapturedPeakNear(0.5, 0.01, 0, "sawtooth peak");
+        saw.expect(saw.capturedPeak(0) <= 0.501 && saw.capturedPeak(0) > 0.45,
+                   "sawtooth peak bounded by band-limited amplitude");
         const ToneMeasurement sawTone =
             MeasureTone(saw.captured().channelData(0), 4800, 48000, 8192);
         saw.expect(CheckToneAmplitude(sawTone, 2.0 * 0.5 / kPi).passed,
@@ -265,7 +345,8 @@ int main()
         tri.expectCapturedFinite("triangle finite");
         tri.expect(std::fabs(MeanOf(tri.captured())) < 0.01, "triangle zero mean");
         tri.expectCapturedRmsNear(0.5 / std::sqrt(3.0), 0.02, 0, "triangle RMS A/sqrt(3)");
-        tri.expectCapturedPeakNear(0.5, 0.01, 0, "triangle peak");
+        tri.expect(tri.capturedPeak(0) <= 0.501 && tri.capturedPeak(0) > 0.45,
+                   "triangle peak bounded by band-limited amplitude");
         const ToneMeasurement triTone =
             MeasureTone(tri.captured().channelData(0), 4800, 48000, 8192);
         tri.expect(CheckToneAmplitude(triTone, 8.0 * 0.5 / (kPi * kPi)).passed,
@@ -274,14 +355,96 @@ int main()
         totalFailures += tri.failures();
     }
 
-    // Custom type is finite and bounded (unsupported custom wave table path).
+    // Oscillator-specific unit contract: every built-in OscillatorType renders
+    // through the expected PolyBLEPNode waveform (including FAST_SINE -> SINE
+    // and SAWTOOTH -> RAMP), with identical samples for the same parameters.
+    {
+        const OscillatorType types[] = {
+            SINE, FAST_SINE, SQUARE, SAWTOOTH, FALLING_SAWTOOTH, TRIANGLE};
+        for (OscillatorType type : types)
+        {
+            const std::string label = "type mapping " + std::to_string(int(type));
+            OscillatorOracleFixture osc;
+            osc.type = type;
+            osc.frequency = 440.0f;
+            osc.detune = 37.0f;
+            osc.amplitude = 0.4f;
+            osc.bias = -0.05f;
+            osc.expect(osc.setUp(), label + " oscillator sets up");
+            osc.render(1024);
+            osc.expectCapturedFinite(label + " oscillator finite");
+
+            PolyBlepReferenceFixture ref;
+            ref.type = ExpectedPolyBlepType(type);
+            ref.frequency = osc.frequency;
+            ref.detune = osc.detune;
+            ref.amplitude = osc.amplitude;
+            ref.bias = osc.bias;
+            ref.expect(ref.setUp(), label + " PolyBLEP reference sets up");
+            ref.render(1024);
+            ref.expectCapturedFinite(label + " PolyBLEP reference finite");
+
+            const float * a = osc.captured().channelData(0);
+            const float * b = ref.captured().channelData(0);
+            double maxErr = 0.0;
+            for (int n = 0; n < 1024 && a && b; ++n)
+                maxErr = std::max(maxErr, std::fabs(double(a[n]) - double(b[n])));
+            osc.expect(maxErr < 1e-6,
+                       label + " matches mapped PolyBLEP output (err=" +
+                           std::to_string(maxErr) + ")");
+            osc.tearDown();
+            ref.tearDown();
+            totalFailures += osc.failures();
+            totalFailures += ref.failures();
+        }
+    }
+
+    // Band-limited square and sawtooth reduce alias peaks relative to naive
+    // ideal waveforms (issue #195 regression).
+    {
+        const int frames = 16384;
+        const int fftSize = 16384;
+        const double hz = 5000.0;
+        const double amp = 0.5;
+        for (OscillatorType type : {SQUARE, SAWTOOTH})
+        {
+            OscillatorOracleFixture fixture;
+            fixture.type = type;
+            fixture.frequency = float(hz);
+            fixture.amplitude = float(amp);
+            const std::string label =
+                type == SQUARE ? "square" : "sawtooth";
+            fixture.expect(fixture.setUp(), label + " alias fixture sets up");
+            fixture.render(frames);
+            const std::vector<float> naive =
+                NaiveAliasReference(type, hz, amp, frames, 48000);
+            const AliasResult blepAlias = MeasureAlias(
+                fixture.captured().channelData(0), frames, 48000, hz, 10, fftSize);
+            const AliasResult naiveAlias =
+                MeasureAlias(naive.data(), frames, 48000, hz, 10, fftSize);
+            fixture.expect(blepAlias.valid && naiveAlias.valid,
+                           label + " alias measurements valid");
+            fixture.expect(blepAlias.aliasPeakDbRelative <
+                               naiveAlias.aliasPeakDbRelative - 3.0,
+                           label + " Oscillator band-limits aliasing (blep=" +
+                               std::to_string(blepAlias.aliasPeakDbRelative) +
+                               " naive=" + std::to_string(naiveAlias.aliasPeakDbRelative) +
+                               ")");
+            fixture.tearDown();
+            totalFailures += fixture.failures();
+        }
+    }
+
+    // NONE and CUSTOM types render finite silence; CUSTOM remains unsupported.
+    for (OscillatorType type : {OSCILLATOR_NONE, CUSTOM})
     {
         OscillatorOracleFixture fixture;
-        fixture.type = CUSTOM;
-        fixture.expect(fixture.setUp(), "custom oscillator sets up");
+        fixture.type = type;
+        fixture.expect(fixture.setUp(), "silent oscillator type sets up");
         fixture.render(512);
-        fixture.expectCapturedFinite("custom oscillator finite");
-        fixture.expect(fixture.capturedPeak(0) <= 1.0, "custom oscillator bounded");
+        fixture.expectCapturedFinite("silent oscillator finite");
+        fixture.expectCapturedSilent(1e-7, "silent oscillator type is silent");
+        fixture.expect(fixture.capturedPeak(0) <= 1.0, "silent oscillator bounded");
         fixture.tearDown();
         totalFailures += fixture.failures();
     }

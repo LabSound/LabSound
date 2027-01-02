@@ -47,6 +47,7 @@ enum class PolyBLEPType
     TRAPEZOID_FIXED,
     TRAPEZOID_VARIABLE,
     SINE,
+    FALLING_SAWTOOTH,
     _PolyBLEPCount
 };
 
@@ -59,6 +60,13 @@ class PolyBLEPNode : public AudioScheduledSourceNode
     virtual bool propagatesSilence(ContextRenderLock & r) const override;
     std::shared_ptr<AudioSetting> m_type;
     std::unique_ptr<PolyBlepImpl> polyblep;
+
+protected:
+    PolyBLEPNode(AudioContext & ac, AudioNodeDescriptor const & descriptor);
+    virtual PolyBLEPType mappedWaveformType() const;
+    virtual bool waveformRendersSilence() const { return false; }
+    int waveformSettingIndex() const;
+    void setWaveformSettingIndex(uint32_t index);
 
 public:
     PolyBLEPNode(AudioContext & ac);
@@ -77,16 +85,19 @@ public:
     std::shared_ptr<AudioParam> amplitude() { return m_amplitude; }
     std::shared_ptr<AudioParam> frequency() { return m_frequency; }
     std::shared_ptr<AudioParam> detune() { return m_detune; }
+    std::shared_ptr<AudioParam> bias() { return m_bias; }
 
     std::shared_ptr<AudioParam> m_amplitude; // default 1.0
     std::shared_ptr<AudioParam> m_frequency; // hz
     std::shared_ptr<AudioParam> m_detune;    // cents
+    std::shared_ptr<AudioParam> m_bias;      // default 0.0
 
     void processPolyBLEP(ContextRenderLock & r, int bufferSize, int offset, int count);
 
     AudioFloatArray m_phaseIncrements;
     AudioFloatArray m_detuneValues;
     AudioFloatArray m_amplitudeValues;
+    AudioFloatArray m_biasValues;
 };
 
 }  // namespace lab

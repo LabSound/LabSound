@@ -684,12 +684,14 @@ equal-power/inverse-distance gains, and direct NumPy convolution.
   - `GainNode`: linear `y = g*x` law and constant/automated gain scaling (the
     de-zippering smoothing constant and block smoothing details are
     LabSound-specific).
-  - `OscillatorNode`: `SINE` matches `sin(2*pi*f*n/sr)` ideal formula;
-    `SQUARE`/`SAWTOOTH`/`TRIANGLE` match the ideal analytic time-domain
-    waveform laws exported in `reference_data/`. LabSound emits naive
-    non-band-limited waveforms rather than W3C PeriodicWave band-limited
-    basic waveforms (documented deviation). `FAST_SINE` (Taylor
-    approximation), `FALLING_SAWTOOTH`, and the unsupported `CUSTOM` type are
+  - `OscillatorNode`: `SINE` matches `sin(2*pi*f*n/sr)` ideal formula. Since
+    `OscillatorNode` became a thin subclass of `PolyBLEPNode`, `SQUARE`,
+    `SAWTOOTH` (mapped to PolyBLEP RAMP), and `TRIANGLE` match independent
+    analytic PolyBLEP band-limited references rather than the ideal naive
+    exports in `reference_data/` (documented deviation from W3C PeriodicWave
+    tables; residual PolyBLEP aliasing applies). `FAST_SINE` maps to `SINE`,
+    `FALLING_SAWTOOTH` maps to the LabSound PolyBLEP falling-saw waveform, and
+    `CUSTOM` remains unsupported (silence). These mapping details are
     LabSound-specific extensions/quirks.
   - `BiquadFilterNode`: low/high/band-pass, shelves, peaking, notch, all-pass
     coefficient formulas follow the W3C/WebKit biquad table; `FILTER_NONE`
@@ -1179,16 +1181,18 @@ interposition/quarantine changes accounting) while metrics are still reported.
   one output/no inputs, must `start(when)`. `type` enum setting aligned with
   `PolyBLEPType` (Triangle default, Square, Rectangle, Sawtooth, Ramp,
   Modified_Triangle, Modified_Square, Half/Full Wave Rectified Sine,
-  Triangular Pulse, Trapezoid Fixed/Variable, Sine); frequency/detune/amplitude
-  params (440 Hz / 0 cents / 1.0 defaults, detune range `[-4800, 4800]`).
-  Frequency and detune are sample-accurate AudioParams supporting
-  `setValueAtTime`/automation and audio-rate modulation (for example
-  oscillator -> gain -> `frequency`); amplitude is sample-accurate as well.
+  Triangular Pulse, Trapezoid Fixed/Variable, Sine, Falling Sawtooth);
+  frequency/detune/amplitude/bias params (440 Hz / 0 cents / 1.0 / 0.0
+  defaults, detune range `[-4800, 4800]`, bias range `[-1000000, 100000]`).
+  Frequency, detune, amplitude, and bias are sample-accurate AudioParams
+  supporting `setValueAtTime`/automation and audio-rate modulation (for example
+  oscillator -> gain -> `frequency`).
   `polyblep_node_oracle_test` verifies all waveform laws (including the
-  band-limited-by-construction pure `SINE` type), static ±1200-cent detune
-  law, frequency/detune/amplitude `setValueAtTime` steps, an oscillator -> gain
-  -> frequency FM sideband ratio, delayed-start partial-quantum offset
-  rendering, alias reduction vs naive saw/square, and edge rates/frequencies.
+  band-limited-by-construction pure `SINE` type and LabSound
+  `FALLING_SAWTOOTH`), static ±1200-cent detune law, frequency/detune/amplitude
+  `setValueAtTime` steps, an oscillator -> gain -> frequency FM sideband ratio,
+  delayed-start partial-quantum offset rendering, alias reduction vs naive
+  saw/square, and edge rates/frequencies.
   Fixes: `PolyBLEPNode::processPolyBLEP` previously read `frequency()->value()`
   once per quantum (ignoring timelines/connections), lacked `detune`, wrote at
   double the start offset for delayed starts, and had no pure sine waveform.
@@ -1197,9 +1201,11 @@ interposition/quarantine changes accounting) while metrics are still reported.
   entry in the enum name table that shifted setting-name lookups after Square.
 - **SuperSaw (`SuperSaw_1_0`, `supersaw_node_smoke_test`)** — scheduled source,
   one output/no inputs, must `start(when)`. `sawCount` Integer setting (default
-  1), frequency/detune params (440 Hz / 1). Internally mixes `sawCount` sawtooth
-  oscillators. Fixed `stop()` by honoring the scheduler active offset/length in
-  `SupersawNode::process`.
+  1), frequency/detune params (440 Hz / 1). Internally mixes `sawCount`
+  `OscillatorNode` sawtooth voices (now band-limited PolyBLEP RAMP waveforms
+  through the OscillatorNode->PolyBLEPNode mapping); the oracle uses an
+  independent per-voice PolyBLEP saw reference. Fixed `stop()` by honoring the
+  scheduler active offset/length in `SupersawNode::process`.
 - **SFXR (`SFXR_1_0`, `sfxr_node_smoke_test`)** — scheduled source, one
   output/no inputs, must `start(when)`. `preset`/`waveType` enum settings
   (waveType Square/Sawtooth/Sine/Noise); output clamped to [-1, 1]. Smoke tests
@@ -1261,13 +1267,21 @@ interposition/quarantine changes accounting) while metrics are still reported.
   reset/stop silence, clean wiring-failure reporting via fixture `connect()`,
   and offline null-device execution.
 - **Oscillator (`Oscillator_1_0`, `oscillator_node_smoke_test`)** — scheduled
-  source with one output and no inputs; `type` is an enum setting (`Sine`,
-  `FastSine`, `Square`, `Sawtooth`, `Falling Sawtooth`, `Triangle`, `Custom`)
-  and `frequency`, `detune`, `amplitude`, `bias` are parameters. It must be
-  started with `start(when)` before rendering (an unstarted oscillator is
-  silent). The default graph connects output 0 directly to the destination.
-  See `oscillator_node_smoke_test.cpp` for registry defaults, waveform smoke,
-  frequency/amplitude checks, start/stop silence, teardown, and restart.
+  source with one output and no inputs; `type` is an enum setting (`None`,
+  `Sine`, `FastSine`, `Square`, `Sawtooth`, `Falling Sawtooth`, `Triangle`,
+  `Custom`) and `frequency`, `detune`, `amplitude`, `bias` are parameters. It
+  must be started with `start(when)` before rendering (an unstarted oscillator
+  is silent). The default graph connects output 0 directly to the destination.
+  `OscillatorNode` is now a thin header-only compatibility subclass of
+  `PolyBLEPNode` with no separate DSP implementation: `SINE`/`FAST_SINE` ->
+  `PolyBLEPType::SINE`, `SQUARE` -> `SQUARE`, `SAWTOOTH` -> `RAMP`,
+  `FALLING_SAWTOOTH` -> `FALLING_SAWTOOTH`, `TRIANGLE` -> `TRIANGLE`, and
+  `NONE`/`CUSTOM` render silence. `oscillator_node_oracle_test` locks the
+  subclass/mapping equivalence sample-for-sample against `PolyBLEPNode`, plus
+  band-limited alias reduction, frequency/detune/amplitude/bias laws, FM
+  sidebands, delayed start, and lifecycle; the smoke test covers registry
+  defaults, waveform types, frequency/amplitude, start/stop, teardown, and
+  restart.
 - **SampledAudio (`SampledAudio_1_0`, `sampledaudio_node_smoke_test`)** —
   scheduled source with one output and no inputs. Assign playback content with
   `setBus(bus)` (bus loaded from a fixture asset via `loadAudioAsset`) and queue
