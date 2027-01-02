@@ -520,6 +520,14 @@ These tests pin previously fixed upstream/workaround defects:
   requires loaded files; `AudioContext::loadHrtfDatabase` always stores the
   shared loader on the context; and `PannerNode` re-checks availability after
   waiting so a failed empty database cannot construct a throwing panner.
+  The same test covers `AudioContext::loadHrtfDatabase(HRTFResourceLoader)`:
+  a custom callback receives bare IRCAM resource filenames, loads a
+  context-owned database without replacing the path-based process singleton,
+  renders finite/audible HRTF output, releases on teardown, and returns
+  `false`/safe silence when the callback yields no resources. (Harvested
+  concept from `juliusikkala/LabSound` commit `873438f0`, adapted to the
+  current singleton lifetime model; `HRTFPanner` now receives its context's
+  loader instead of looking up the process-global default.)
 - **AudioBus mono mixdown (`audiobus_mono_mix_regression_test`, labels
   `rigor;regression;audiobus`)** — stereo/multi-channel mixing with leading
   silence and unequal channels averages matching sample indices into mono,
@@ -602,10 +610,16 @@ These tests pin previously fixed upstream/workaround defects:
   sources does not change panner mix level, stereo source broadening on the
   first quantum (direct and through gain), and post-context-destruction
   scheduling no-ops with the `AudioContextInterface` weak guard retained.
-  Fixes: absolute frame-based start tracking with `double` start/stop/schedule
-  signatures, resampler `output_frames`/increment handling and no remainder
-  zeroing, `AudioNodeOutput::setNumberOfChannels` in-place bus invalidation
-  (already fixed earlier), and SampledAudio descriptor `initialChannelCount=1`.
+  `clearSchedules()` preserves a pending `setBus` operation while still
+  cancelling pending starts, and one-shot clip completion transitions the
+  scheduler out of playing (`FINISHING`), dispatches `onEnded` exactly once,
+  and allows a later restart. Fixes: absolute frame-based start tracking with
+  `double` start/stop/schedule signatures, resampler
+  `output_frames`/increment handling and no remainder zeroing,
+  `AudioNodeOutput::setNumberOfChannels` in-place bus invalidation (already
+  fixed earlier), SampledAudio descriptor `initialChannelCount=1`, and
+  harvested `clearSchedules`/finish fixes from `juliusikkala/LabSound`
+  commits `459ecc7c` and `50331e25`.
 - **AudioNodeOutput scratch/render buses (`nodeoutput_scratch_regression_test`,
   labels `rigor;regression;nodeoutput`)** — consecutive offline destination
   renders with a reused destination bus, alternating stack buses, and a
@@ -1321,11 +1335,16 @@ interposition/quarantine changes accounting) while metrics are still reported.
   and distance models/values are AudioSettings. Listener defaults to origin
   facing -Z with +Y up; +X pans hard right, -X hard left, origin is an
   equal-power center, and the default inverse distance model attenuates with
-  distance. See `panner_node_smoke_test.cpp` for defaults, position panning,
+  distance. `PannerNode::setListener()` optionally overrides the context
+  listener per panner (null resets to the context listener); independent
+  listeners leave the context listener untouched, and no-listener paths are
+  safe. See `panner_node_smoke_test.cpp` for defaults, position panning,
   distance attenuation, source stop silence, unconnected-input silence,
   teardown, and restart. A smoke-found origin-panning defect (normalizing the
   zero source-listener vector before the degenerate check produced NaNs and
-  hard-right panning) was fixed in `PannerNode::getAzimuthElevation`.
+  hard-right panning) was fixed in `PannerNode::getAzimuthElevation`. Per-panner
+  listener harvesting is adapted from `juliusikkala/LabSound` commits
+  `cac3955b`/`6fa311c2`, kept backward-compatible with the context listener.
 - **PWM oracle (`PWM_1_0`, `pwm_node_oracle_test`, labels `oracle;node;pwm`)**
   — independent oracle suite using `NodeTestFixture` + `AudioQuality`:
   analytic DC-modulator duty law (`mean = -2/pi*asin(Vm/Ac)`), independent

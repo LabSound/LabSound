@@ -60,6 +60,12 @@ public:
         panner.setOrientation({orientationX, orientationY, orientationZ});
         if (listenerX != 0.0f || listenerY != 0.0f || listenerZ != 0.0f)
             context().listener()->setPosition(listenerX, listenerY, listenerZ);
+        if (usePerPannerListener)
+        {
+            customListener = std::make_shared<AudioListener>();
+            customListener->setPosition(perListenerX, perListenerY, perListenerZ);
+            panner.setListener(customListener);
+        }
     }
 
     void teardownGraph() override { source.reset(); }
@@ -75,6 +81,9 @@ public:
     float positionX = 0.0f, positionY = 0.0f, positionZ = 0.0f;
     float orientationX = 0.0f, orientationY = 0.0f, orientationZ = 0.0f;
     float listenerX = 0.0f, listenerY = 0.0f, listenerZ = 0.0f;
+    bool usePerPannerListener = false;
+    float perListenerX = 0.0f, perListenerY = 0.0f, perListenerZ = 0.0f;
+    std::shared_ptr<AudioListener> customListener;
     std::shared_ptr<ConstantSourceNode> source;
 };
 
@@ -255,6 +264,54 @@ int main()
                       "listener offset right channel silent");
         offset.tearDown();
         totalFailures += offset.failures();
+    }
+
+    // Per-panner listener override: same source/context, independent listener
+    // placement changes panning; context listener remains untouched; clearing
+    // the override falls back to the context listener.
+    {
+        PannerOracleFixture contextDefault(StereoConfig());
+        contextDefault.positionX = 1.0f;
+        contextDefault.expect(contextDefault.setUp(), "context listener fixture sets up");
+        contextDefault.render(512);
+        contextDefault.expect(contextDefault.capturedPeak(1) > 0.95 &&
+                                  contextDefault.capturedPeak(0) < 0.01,
+                              "context listener pans +X source right");
+
+        PannerOracleFixture perPanner(StereoConfig());
+        perPanner.positionX = 1.0f;
+        perPanner.usePerPannerListener = true;
+        perPanner.perListenerX = 2.0f;  // source is left of this listener
+        perPanner.expect(perPanner.setUp(), "per-panner listener fixture sets up");
+        auto * panner = perPanner.nodeAs<PannerNode>();
+        perPanner.expect(panner && panner->listener() != nullptr,
+                         "per-panner listener getter returns override");
+        perPanner.expect(std::fabs(perPanner.context().listener()->positionX()->value()) < 1e-6f,
+                         "setting per-panner listener leaves context listener untouched");
+        perPanner.render(512);
+        perPanner.expect(perPanner.capturedPeak(0) > 0.95 &&
+                             perPanner.capturedPeak(1) < 0.01,
+                         "per-panner listener places +X source to its left");
+
+        perPanner.resetCapture();
+        if (panner)
+            panner->setListener(nullptr);
+        perPanner.render(48000);
+        double fallbackL = 0.0, fallbackR = 0.0;
+        const float * fl = perPanner.captured().channelData(0);
+        const float * fr = perPanner.captured().channelData(1);
+        for (int i = 48000 - 256; i < 48000 && fl && fr; ++i)
+        {
+            fallbackL = std::max(fallbackL, std::fabs(double(fl[i])));
+            fallbackR = std::max(fallbackR, std::fabs(double(fr[i])));
+        }
+        perPanner.expect(fallbackR > 0.95 && fallbackL < 0.05,
+                         "clearing per-panner listener falls back to context listener");
+
+        contextDefault.tearDown();
+        perPanner.tearDown();
+        totalFailures += contextDefault.failures();
+        totalFailures += perPanner.failures();
     }
 
     // HRTF without loaded database falls back to finite silence; invalid

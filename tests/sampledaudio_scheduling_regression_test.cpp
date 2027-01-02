@@ -12,7 +12,10 @@
 //    panner's mono/stereo law (no level jump), while stereo source buses widen
 //    the output on the first quantum (direct and through a gain);
 //  - start/schedule/stop after the owning AudioContext has been destroyed do
-//    not touch freed context state (weak AudioContextInterface guard retained).
+//    not touch freed context state (weak AudioContextInterface guard retained);
+//  - clearSchedules preserves pending bus assignment while clearing pending
+//    starts, and one-shot clip completion transitions the scheduler and fires
+//    onEnded exactly once.
 #include "support/NodeTestFixture.h"
 
 #include "LabSound/LabSound.h"
@@ -416,6 +419,74 @@ int main()
                        "second start lands at frame 50");
         fixture.expect(CountNonZero(fixture.captured(), 0, 128) == 2,
                        "both starts produce their click");
+        fixture.tearDown();
+        totalFailures += fixture.failures();
+    }
+
+    // clearSchedules must clear pending schedules without discarding a pending
+    // setBus operation, and must still silence a pending start.
+    {
+        SampledScheduleFixture fixture;
+        fixture.autoSchedule = false;
+        fixture.sourceChannels = { { 1.0f, 1.0f, 1.0f } };
+        fixture.expect(fixture.setUp(), "clearSchedules bus fixture sets up");
+        auto * sampled = fixture.nodeAs<SampledAudioNode>();
+        sampled->clearSchedules();
+        sampled->start(0.0);
+        fixture.render(128);
+        fixture.expectCapturedFrames(128, "clearSchedules bus frames");
+        fixture.expectCapturedFinite("clearSchedules bus finite");
+        fixture.expect(FirstNonZero(fixture.captured()) == 0,
+                       "clearSchedules preserves pending setBus for later start");
+
+        sampled->start(0.0);
+        sampled->clearSchedules();
+        fixture.resetCapture();
+        fixture.render(128);
+        fixture.expectCapturedFrames(128, "clearSchedules pending start frames");
+        fixture.expectCapturedSilent(1e-7,
+                                     "clearSchedules cancels a pending start");
+        sampled->start(0.0);
+        fixture.resetCapture();
+        fixture.render(128);
+        fixture.expectCapturedAudible(1e-3,
+                                      "start after clearSchedules remains audible");
+        fixture.tearDown();
+        totalFailures += fixture.failures();
+    }
+
+    // One-shot buffer completion transitions the scheduler out of playing and
+    // dispatches onEnded once; a later start still plays.
+    {
+        SampledScheduleFixture fixture;
+        fixture.autoSchedule = false;
+        fixture.sourceChannels = { { 0.5f } };
+        fixture.expect(fixture.setUp(), "one-shot completion fixture sets up");
+        auto * sampled = fixture.nodeAs<SampledAudioNode>();
+        int endedCount = 0;
+        sampled->setOnEnded([&endedCount]() { ++endedCount; });
+        sampled->start(0.0);
+        fixture.render(256);
+        fixture.expectCapturedFrames(256, "one-shot completion frames");
+        fixture.expectCapturedFinite("one-shot completion finite");
+        fixture.expectCapturedPeakNear(0.5, 1e-4, 0, "one-shot sample played");
+        fixture.context().dispatchEvents();
+        fixture.expect(endedCount == 1,
+                       "one-shot completion enqueues onEnded exactly once (got " +
+                           std::to_string(endedCount) + ")");
+        fixture.expect(!sampled->isPlayingOrScheduled(),
+                       "one-shot completion leaves scheduler not playing");
+        fixture.expect(sampled->playbackState() == SchedulingState::FINISHING,
+                       "one-shot completion transitions to FINISHING");
+
+        fixture.resetCapture();
+        sampled->start(0.0);
+        fixture.render(128);
+        fixture.expectCapturedAudible(1e-3,
+                                      "restart after one-shot completion is audible");
+        fixture.context().dispatchEvents();
+        fixture.expect(endedCount == 2,
+                       "restarted one-shot completion enqueues onEnded again");
         fixture.tearDown();
         totalFailures += fixture.failures();
     }

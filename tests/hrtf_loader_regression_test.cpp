@@ -13,13 +13,16 @@
 #include "LabSound/LabSound.h"
 #include "LabSound/core/ConstantSourceNode.h"
 #include "LabSound/core/PannerNode.h"
+#include "LabSound/extended/AudioFileReader.h"
 
 // Internal loader access is intentional: this test pins the singleton
 // ownership/availability contract after the dangling-pointer fix.
 #include "../src/internal/HRTFDatabase.h"
 
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,11 +45,32 @@ public:
 
     void buildGraph() override
     {
-        for (const std::string & path : preLoadPaths)
+        if (useCustomLoader)
         {
-            const bool ok = context().loadHrtfDatabase(path);
+            const std::string dir = customLoaderDir;
+            const bool returnEmpty = customLoaderReturnEmpty;
+            HRTFResourceLoader loader = [this, dir, returnEmpty](
+                                            const std::string & resourceName) {
+                customLoaderCalls.fetch_add(1);
+                if (resourceName.find('/') != std::string::npos ||
+                    resourceName.find('\\') != std::string::npos)
+                    customLoaderSawBareName.store(false);
+                if (returnEmpty)
+                    return std::shared_ptr<AudioBus>();
+                return MakeBusFromFile(dir + "/" + resourceName, false);
+            };
+            const bool ok = context().loadHrtfDatabase(loader);
             loadResults.push_back(ok);
             loadPointers.push_back(context().hrtfDatabaseLoader());
+        }
+        else
+        {
+            for (const std::string & path : preLoadPaths)
+            {
+                const bool ok = context().loadHrtfDatabase(path);
+                loadResults.push_back(ok);
+                loadPointers.push_back(context().hrtfDatabaseLoader());
+            }
         }
         NodeTestFixture::buildGraph();
     }
@@ -76,6 +100,11 @@ public:
     std::vector<std::string> preLoadPaths;
     std::vector<bool> loadResults;
     std::vector<std::shared_ptr<HRTFDatabaseLoader>> loadPointers;
+    bool useCustomLoader = false;
+    bool customLoaderReturnEmpty = false;
+    std::string customLoaderDir;
+    std::atomic<int> customLoaderCalls { 0 };
+    std::atomic<bool> customLoaderSawBareName { true };
     std::shared_ptr<ConstantSourceNode> source;
 };
 
@@ -221,6 +250,62 @@ int main()
         fixture.expect(HRTFDatabaseLoader::loader() == nullptr,
                        "reused loader cleared on context teardown");
         fixture.tearDown();
+        totalFailures += fixture.failures();
+    }
+
+    // Custom resource loader harvest: HRTF impulses can be supplied from a
+    // virtual filesystem/bundle by bare filename without touching the
+    // path-based process singleton.
+    {
+        HrtfRegressionFixture fixture(StereoHrtfConfig(48000.0f));
+        fixture.useCustomLoader = true;
+        fixture.customLoaderDir = hrtfDir;
+        fixture.expect(fixture.setUp(), "custom-loader HRTF fixture sets up: " +
+                                            fixture.error());
+        fixture.expect(fixture.loadResults.size() == 1 && fixture.loadResults[0],
+                       "custom-loader HRTF load returns true");
+        fixture.expect(fixture.customLoaderCalls.load() > 0,
+                       "custom-loader callback was invoked");
+        fixture.expect(fixture.customLoaderSawBareName.load(),
+                       "custom-loader callback receives bare resource filenames");
+        auto loader = fixture.context().hrtfDatabaseLoader();
+        fixture.expect(loader != nullptr && loader->isLoaded() &&
+                           loader->database() && loader->database()->files_found_and_loaded(),
+                       "custom-loader database reports files loaded");
+        fixture.expect(HRTFDatabaseLoader::loader() == nullptr,
+                       "custom loader does not replace process-wide path singleton");
+        fixture.render(512);
+        fixture.expectCapturedFinite("custom-loader HRTF panner finite");
+        fixture.expectCapturedAudible(1e-3, "custom-loader HRTF panner audible");
+        std::weak_ptr<HRTFDatabaseLoader> weak = loader;
+        loader.reset();
+        fixture.tearDown();
+        fixture.expect(weak.expired(), "custom loader released on context teardown");
+        fixture.expect(HRTFDatabaseLoader::loader() == nullptr,
+                       "path singleton still null after custom-loader teardown");
+        totalFailures += fixture.failures();
+    }
+
+    // Custom loader failure path: unavailable resources report false and the
+    // HRTF panner remains safe silence.
+    {
+        HrtfRegressionFixture fixture(StereoHrtfConfig(48000.0f));
+        fixture.useCustomLoader = true;
+        fixture.customLoaderReturnEmpty = true;
+        fixture.customLoaderDir = hrtfDir;
+        fixture.expect(fixture.setUp(), "failing custom-loader HRTF fixture sets up: " +
+                                            fixture.error());
+        fixture.expect(fixture.loadResults.size() == 1 && !fixture.loadResults[0],
+                       "failing custom-loader HRTF load returns false");
+        fixture.expect(fixture.customLoaderCalls.load() > 0,
+                       "failing custom-loader callback was invoked");
+        fixture.render(512);
+        fixture.expectCapturedFinite("failing custom-loader HRTF panner finite");
+        fixture.expectCapturedSilent(1e-7,
+                                     "failing custom-loader HRTF panner safe silence");
+        fixture.tearDown();
+        fixture.expect(HRTFDatabaseLoader::loader() == nullptr,
+                       "failing custom loader leaves path singleton null");
         totalFailures += fixture.failures();
     }
 

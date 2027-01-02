@@ -210,6 +210,22 @@ bool AudioContext::loadHrtfDatabase(const std::string & searchPath)
     return loaded;
 }
 
+bool AudioContext::loadHrtfDatabase(const HRTFResourceLoader & resourceLoader)
+{
+    if (!resourceLoader)
+        return false;
+    auto db = HRTFDatabaseLoader::CreateHRTFLoader(sampleRate(), resourceLoader);
+    if (!db)
+        return false;
+    m_internal->hrtfDatabaseLoader = db;
+    db->waitForLoaderThreadCompletion();
+    HRTFDatabase * database = db->database();
+    return db->isLoaded() && database &&
+           database->files_found_and_loaded() &&
+           database->numberOfElevations() > 0 &&
+           database->numberOfAzimuths() > 0;
+}
+
 std::shared_ptr<HRTFDatabaseLoader> AudioContext::hrtfDatabaseLoader() const {
     return m_internal->hrtfDatabaseLoader;
 }

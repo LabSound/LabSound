@@ -12,11 +12,13 @@
 namespace lab
 {
 
+class HRTFDatabaseLoader;
+
 class HRTFPanner : public Panner
 {
 
 public:
-    HRTFPanner(float sampleRate);
+    HRTFPanner(float sampleRate, std::shared_ptr<HRTFDatabaseLoader> databaseLoader = nullptr);
     virtual ~HRTFPanner();
 
     // Panner
@@ -86,6 +88,8 @@ private:
     AudioFloatArray m_tempR1;
     AudioFloatArray m_tempL2;
     AudioFloatArray m_tempR2;
+
+    std::shared_ptr<HRTFDatabaseLoader> m_database_loader;
 };
 
 }  // namespace lab

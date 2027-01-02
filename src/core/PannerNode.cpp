@@ -262,7 +262,7 @@ void PannerNode::process(ContextRenderLock & r, int bufferSize)
 
         if (!m_panner) {
             //uint32_t fftSize = HRTFPanner::fftSizeForSampleLength(db->database()->sampleSize());
-            m_panner = std::unique_ptr<Panner>(new HRTFPanner(m_sampleRate)); //, fftSize));
+            m_panner = std::unique_ptr<Panner>(new HRTFPanner(m_sampleRate, db)); //, fftSize));
         }
     }
     
@@ -343,13 +343,25 @@ PannerNode::DistanceModel PannerNode::distanceModel()
     return static_cast<PannerNode::DistanceModel>(m_distanceModel->valueUint32());
 }
 
+std::shared_ptr<AudioListener> PannerNode::resolveListener(ContextRenderLock & r) const
+{
+    if (m_listener)
+        return m_listener;
+    return r.context() ? r.context()->listener() : nullptr;
+}
+
 void PannerNode::getAzimuthElevation(ContextRenderLock & r, double * outAzimuth, double * outElevation)
 {
     // FIXME: we should cache azimuth and elevation (if possible), so we only re-calculate if a change has been made.
 
     double azimuth = 0.0;
-
-    auto listener = r.context()->listener();
+    auto listener = resolveListener(r);
+    if (!listener)
+    {
+        if (outAzimuth) *outAzimuth = 0.0;
+        if (outElevation) *outElevation = 0.0;
+        return;
+    }
 
     // Calculate the source-listener vector
     /// @fixme these values should be per sample, not per quantum
@@ -369,8 +381,8 @@ void PannerNode::getAzimuthElevation(ContextRenderLock & r, double * outAzimuth,
     if (is_zero(sourceListener))
     {
         // degenerate case if source and listener are at the same point
-        *outAzimuth = 0.0;
-        *outElevation = 0.0;
+        if (outAzimuth) *outAzimuth = 0.0;
+        if (outElevation) *outElevation = 0.0;
         return;
     }
 
@@ -429,7 +441,9 @@ float PannerNode::dopplerRate(ContextRenderLock & r)
 {
     double dopplerShift = 1.0;
 
-    auto listener = r.context()->listener();
+    auto listener = resolveListener(r);
+    if (!listener)
+        return 1.0f;
 
     // FIXME: optimize for case when neither source nor listener has changed...
     /// @fixme these values should be per sample, not per quantum
@@ -500,7 +514,9 @@ float PannerNode::dopplerRate(ContextRenderLock & r)
 
 float PannerNode::distanceConeGain(ContextRenderLock & r)
 {
-    auto listener = r.context()->listener();
+    auto listener = resolveListener(r);
+    if (!listener)
+        return 1.0f;
 
     /// @fixme these values should be per sample, not per quantum
     FloatPoint3D listenerPosition = {

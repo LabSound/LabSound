@@ -5,6 +5,8 @@
 #define LABSOUND_UTIL_H
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 #include <random>
 #include <string>
 
@@ -23,6 +25,13 @@
 
 namespace lab
 {
+
+class AudioBus;
+
+// Callback used to load one HRTF impulse-response resource by bare filename
+// (for example "IRC_Composite_C_R0195_T000_P315.wav"). Applications can map
+// this to a virtual filesystem, embedded binary bundle, or platform resource.
+using HRTFResourceLoader = std::function<std::shared_ptr<AudioBus>(const std::string &)>;
 
 class UniformRandomGenerator
 {

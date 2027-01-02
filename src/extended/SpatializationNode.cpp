@@ -86,7 +86,9 @@ float SpatializationNode::distanceConeGain(ContextRenderLock & r)
     if (!r.context())
         return 1.f;
 
-    auto listener = r.context()->listener();
+    auto listener = resolveListener(r);
+    if (!listener)
+        return 1.0f;
 
     /// @fixme these values should be per sample, not per quantum
     FloatPoint3D fwd = {

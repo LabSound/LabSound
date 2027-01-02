@@ -13,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace lab
@@ -25,6 +26,7 @@ struct HRTFDatabaseInfo
 {
     std::string subjectName;
     std::string searchPath;
+    HRTFResourceLoader resourceLoader;
     float sampleRate;
 
     int minElevation = -45;
@@ -44,6 +46,14 @@ struct HRTFDatabaseInfo
     HRTFDatabaseInfo(const std::string & subjectName, const std::string & searchPath, float sampleRate)
         : subjectName(subjectName)
         , searchPath(searchPath)
+        , sampleRate(sampleRate)
+    {
+        numTotalElevations = numberOfRawElevations * interpolationFactor;
+    }
+
+    HRTFDatabaseInfo(const std::string & subjectName, HRTFResourceLoader loader, float sampleRate)
+        : subjectName(subjectName)
+        , resourceLoader(std::move(loader))
         , sampleRate(sampleRate)
     {
         numTotalElevations = numberOfRawElevations * interpolationFactor;
@@ -169,7 +179,8 @@ class HRTFDatabase
     NO_MOVE(HRTFDatabase);
 
 public:
-    HRTFDatabase(float sampleRate, const std::string & searchPath);
+    HRTFDatabase(float sampleRate, const std::string & searchPath,
+                 HRTFResourceLoader resourceLoader = {});
 
     // getKernelsFromAzimuthElevation() returns a left and right ear kernel, and an interpolated left and right frame delay for the given azimuth and elevation.
     // azimuthBlend must be in the range 0 -> 1.
@@ -198,6 +209,7 @@ public:
     // It's expected that the singletons will be accessed instead.
     // @CBB the guts of the loader should be a private singleton, so that the loader can be constructed without a factory
     explicit HRTFDatabaseLoader(float sampleRate, const std::string & searchPath);
+    explicit HRTFDatabaseLoader(float sampleRate, HRTFResourceLoader resourceLoader);
 
     // Lazily creates the singleton HRTFDatabaseLoader (if not already created) and starts loading asynchronously (when created the first time).
     // Returns shared ownership of the singleton HRTFDatabaseLoader. A loaded singleton
@@ -206,6 +218,12 @@ public:
     // the last owning context releases it.
     // Must be called from the main thread.
     static std::shared_ptr<HRTFDatabaseLoader> MakeHRTFLoaderSingleton(float sampleRate, const std::string & searchPath);
+
+    // Creates an independent loader that fetches HRTF resources through a
+    // caller-supplied callback instead of the filesystem path (useful for
+    // embedded/virtual bundles). Custom loaders do not replace the process-wide
+    // path-based singleton.
+    static std::shared_ptr<HRTFDatabaseLoader> CreateHRTFLoader(float sampleRate, HRTFResourceLoader resourceLoader);
 
     // Returns the singleton HRTFDatabaseLoader.
     static HRTFDatabaseLoader* loader() { return s_loader; }
@@ -252,6 +270,7 @@ private:
     float m_databaseSampleRate;
 
     std::string searchPath;
+    HRTFResourceLoader resourceLoader;
 };
 
 }  // namespace lab

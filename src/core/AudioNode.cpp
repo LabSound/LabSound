@@ -303,7 +303,8 @@ void AudioNodeScheduler::finish(ContextRenderLock & r)
     else if (_playbackState >= SchedulingState::PLAYING && _playbackState < SchedulingState::FINISHED)
         _playbackState = SchedulingState::FINISHING;
 
-    r.context()->enqueueEvent(_onEnded);
+    if (_onEnded)
+        r.context()->enqueueEvent(_onEnded);
 }
 
 AudioParamDescriptor const * const AudioNodeDescriptor::param(char const * const p) const

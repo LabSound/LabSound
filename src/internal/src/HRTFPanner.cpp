@@ -34,9 +34,11 @@ namespace lab
 
 
 
-HRTFDatabase::HRTFDatabase(float sampleRate, const std::string & searchPath)
+HRTFDatabase::HRTFDatabase(float sampleRate, const std::string & searchPath,
+                           HRTFResourceLoader resourceLoader)
 {
-    info.reset(new HRTFDatabaseInfo("Composite", searchPath, sampleRate));
+    info.reset(new HRTFDatabaseInfo("Composite", std::move(resourceLoader), sampleRate));
+    info->searchPath = searchPath;
 
     m_elevations.resize(info->numTotalElevations);
 
@@ -141,12 +143,27 @@ std::shared_ptr<HRTFDatabaseLoader> HRTFDatabaseLoader::MakeHRTFLoaderSingleton(
     return loader;
 }
 
+std::shared_ptr<HRTFDatabaseLoader> HRTFDatabaseLoader::CreateHRTFLoader(
+    float sampleRate, HRTFResourceLoader resourceLoader)
+{
+    auto loader = std::make_shared<HRTFDatabaseLoader>(sampleRate, std::move(resourceLoader));
+    loader->loadAsynchronously();
+    return loader;
+}
+
 HRTFDatabaseLoader::HRTFDatabaseLoader(float sampleRate, const std::string & searchPath)
     : m_loading(false)
     , m_databaseSampleRate(sampleRate)
     , searchPath(searchPath)
 {
     s_loader = this;
+}
+
+HRTFDatabaseLoader::HRTFDatabaseLoader(float sampleRate, HRTFResourceLoader resourceLoader)
+    : m_loading(false)
+    , m_databaseSampleRate(sampleRate)
+    , resourceLoader(std::move(resourceLoader))
+{
 }
 
 HRTFDatabaseLoader::~HRTFDatabaseLoader()
@@ -179,7 +196,7 @@ void HRTFDatabaseLoader::databaseLoaderEntry(HRTFDatabaseLoader * threadData)
 
 void HRTFDatabaseLoader::load()
 {
-    m_hrtfDatabase.reset(new HRTFDatabase(m_databaseSampleRate, searchPath));
+    m_hrtfDatabase.reset(new HRTFDatabase(m_databaseSampleRate, searchPath, resourceLoader));
 
     if (!m_hrtfDatabase.get())
     {
@@ -307,9 +324,18 @@ bool HRTFElevation::calculateKernelsForAzimuthElevation(
     // ... will need to change for Android. Maybe MakeBusFromInternalResource / along 
     // with a LoadInternalResources required by LabSound
     snprintf(tempStr, sizeof(tempStr), "%03d_P%03d", azimuth, positiveElevation);
-    std::string resourceName = info->searchPath + "/" + "IRC_" + info->subjectName + "_C_R0195_T" + tempStr + ".wav";
+    const std::string resourceName = "IRC_" + info->subjectName + "_C_R0195_T" + tempStr + ".wav";
 
-    std::shared_ptr<AudioBus> impulseResponse = lab::MakeBusFromFile(resourceName.c_str(), false);
+    std::shared_ptr<AudioBus> impulseResponse;
+    if (info->resourceLoader)
+    {
+        impulseResponse = info->resourceLoader(resourceName);
+    }
+    else
+    {
+        const std::string path = info->searchPath.empty() ? resourceName : info->searchPath + "/" + resourceName;
+        impulseResponse = lab::MakeBusFromFile(path.c_str(), false);
+    }
 
     if (!impulseResponse)
     {
@@ -567,7 +593,7 @@ const double MaxDelayTimeSeconds = 0.002;
 const int UninitializedAzimuth = -1;
 const uint32_t RenderingQuantum = AudioNode::ProcessingSizeInFrames;
 
-HRTFPanner::HRTFPanner(float sampleRate)
+HRTFPanner::HRTFPanner(float sampleRate, std::shared_ptr<HRTFDatabaseLoader> databaseLoader)
     : Panner(sampleRate, PanningModel::HRTF)
     , m_crossfadeSelection(CrossfadeSelection1)
     , m_azimuthIndex1(UninitializedAzimuth)
@@ -586,6 +612,7 @@ HRTFPanner::HRTFPanner(float sampleRate)
     , m_tempR1(RenderingQuantum)
     , m_tempL2(RenderingQuantum)
     , m_tempR2(RenderingQuantum)
+    , m_database_loader(std::move(databaseLoader))
 {
 }
 
@@ -637,7 +664,8 @@ int HRTFPanner::calculateDesiredAzimuthIndexAndBlend(double azimuth, double & az
     if (azimuth < 0)
         azimuth += 360.0;
 
-    HRTFDatabase * database = HRTFDatabaseLoader::defaultHRTFDatabase();
+    HRTFDatabase * database = m_database_loader ? m_database_loader->database()
+                                                 : HRTFDatabaseLoader::defaultHRTFDatabase();
     ASSERT(database);
 
     int numberOfAzimuths = database->numberOfAzimuths();
@@ -676,7 +704,8 @@ void HRTFPanner::pan(ContextRenderLock & r,
     }
 
     // This code only runs as long as the context is alive and after database has been loaded.
-    HRTFDatabase * database = HRTFDatabaseLoader::defaultHRTFDatabase();
+    HRTFDatabase * database = m_database_loader ? m_database_loader->database()
+                                                 : HRTFDatabaseLoader::defaultHRTFDatabase();
     ASSERT(database);
 
     if (!database)

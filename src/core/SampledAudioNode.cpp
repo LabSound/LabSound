@@ -147,8 +147,9 @@ namespace lab {
 
     void SampledAudioNode::clearSchedules()
     {
-        Scheduled s;
-        while (_internals->incoming.try_dequeue(s)) {}
+        // Keep queued state-setting entries (e.g. setBus / loopCount -3) in
+        // order; only enqueue the clear marker. Draining the queue here would
+        // discard a pending bus assignment and silently break later starts.
         _internals->incoming.enqueue({ 0., 0,0,0, -2 });
     }
 
@@ -615,8 +616,7 @@ namespace lab {
                 _internals->scheduled.pop_back();
                 --schedule_count;
 
-                if (_self->_scheduler._onEnded)
-                    r.context()->enqueueEvent(_self->_scheduler._onEnded);
+                _self->_scheduler.finish(r);
             }
         }
 

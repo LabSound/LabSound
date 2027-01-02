@@ -7,6 +7,7 @@
 #define lab_audio_context_h
 
 #include "LabSound/core/AudioScheduledSourceNode.h"
+#include "LabSound/extended/Util.h"
 
 #include <atomic>
 #include <condition_variable>
@@ -269,6 +270,7 @@ public:
     bool isAutodispatchingEvents() const;
     bool isOfflineContext() const;
     bool loadHrtfDatabase(const std::string & searchPath);
+    bool loadHrtfDatabase(const HRTFResourceLoader & resourceLoader);
     std::shared_ptr<HRTFDatabaseLoader> hrtfDatabaseLoader() const;
 
     float sampleRate() const;

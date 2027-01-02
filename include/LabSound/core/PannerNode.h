@@ -127,6 +127,13 @@ public:
     void getAzimuthElevation(ContextRenderLock & r, double * outAzimuth, double * outElevation);
     float dopplerRate(ContextRenderLock & r);
 
+    // Optional per-panner listener override. When null (the default), the
+    // context's listener is used. Setting a listener lets multiple panners in
+    // one context reference independent listeners (fork harvest from
+    // juliusikkala/LabSound commits cac3955b/6fa311c2, kept backward compatible).
+    void setListener(std::shared_ptr<AudioListener> listener) { m_listener = listener; }
+    std::shared_ptr<AudioListener> listener() const { return m_listener; }
+
     // Accessors for dynamically calculated gain values.
     std::shared_ptr<AudioParam> distanceGain() { return m_distanceGain; }
     std::shared_ptr<AudioParam> coneGain() { return m_coneGain; }
@@ -138,6 +145,9 @@ protected:
     // Returns the combined distance and cone gain attenuation.
     virtual float distanceConeGain(ContextRenderLock & r);
 
+    // Per-panner listener if set, otherwise the context listener.
+    std::shared_ptr<AudioListener> resolveListener(ContextRenderLock & r) const;
+
     // Notifies any SampledAudioNodes connected to us either directly or indirectly about our existence.
     // This is in order to handle the pitch change necessary for the doppler shift.
     // @tofix - broken?
@@ -146,6 +156,7 @@ protected:
     std::unique_ptr<Panner> m_panner;
     std::unique_ptr<DistanceEffect> m_distanceEffect;
     std::unique_ptr<ConeEffect> m_coneEffect;
+    std::shared_ptr<AudioListener> m_listener;
 
     float m_lastGain = -1.0f;
     float m_sampleRate;
