@@ -5,6 +5,7 @@
 #include "support/AudioQuality.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>

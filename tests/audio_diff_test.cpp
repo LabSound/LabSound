@@ -10,6 +10,7 @@
 #include "libnyquist/Encoders.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <memory>

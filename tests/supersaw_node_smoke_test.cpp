@@ -14,6 +14,7 @@
 #include "LabSound/extended/SupersawNode.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 
