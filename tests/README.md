@@ -1266,7 +1266,13 @@ interposition/quarantine changes accounting) while metrics are still reported.
   gate > 0 triggers envelope. Envelope times/levels and `oneShot` are settings
   (constructor defaults: oneShot true, attack 1.125, attackLevel 1, decay
   0.125, sustain 0.125, sustainLevel 0.5, release 0.125); smoke overrides with
-  short times to observe attack/sustain/release and tail decay.
+  short times to observe attack/sustain/release and tail decay. Envelope shape
+  remains piecewise-linear (no exponential target-ratio mode). Explicit
+  `ADSRState` tracking (`IDLE`/`ATTACK`/`DECAY`/`SUSTAIN`/`RELEASE`) drives
+  `state()` and `finished()`; `finished()` is true only while idle (initially
+  or after release completes), and `reset()` returns the node to idle with the
+  gate closed. Zero, negative, or non-finite times/levels and zero-duration
+  segments are sanitized/clamped without division-by-zero or NaN output.
 - **BiquadFilter (`BiquadFilter_1_0`, `biquadfilter_node_smoke_test`)** — one
   input/one output; source -> filter -> destination. `type` enum setting
   (None = bypass/pass-through, Low/High/Band Pass, Low/High Shelf, Peaking,

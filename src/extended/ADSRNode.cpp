@@ -10,8 +10,9 @@
 #include "LabSound/extended/Registry.h"
 #include "LabSound/extended/VectorMath.h"
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
-#include <deque>
 
 namespace lab
 {
@@ -39,8 +40,6 @@ namespace lab
     {
     public:
         float cached_sample_rate = 48000.f;   // typical default
-        struct LerpTarget { float t, dvdt; };
-        std:: deque<LerpTarget> _lerp;
 
         ADSRNodeImpl() : AudioProcessor()
         {
@@ -52,11 +51,172 @@ namespace lab
         virtual void initialize() override { }
         virtual void uninitialize() override { }
 
+        static float SanitizeDuration(float seconds)
+        {
+            return (std::isfinite(seconds) && seconds > 0.f) ? seconds : 0.f;
+        }
+
+        static float SanitizeLevel(float level)
+        {
+            if (!std::isfinite(level))
+                return 0.f;
+            return std::max(0.f, level);
+        }
+
+        void resetEnvelope()
+        {
+            state = ADSRState::IDLE;
+            gateOpen = false;
+            currentEnvelope = 0.f;
+            rampTarget = 0.f;
+            rampRemaining = 0.f;
+            rampStep = 0.f;
+            sustainRemaining = 0.f;
+            autoReleaseAfterSustain = false;
+        }
+
+        void startRamp(ADSRState newState, float target, float frames)
+        {
+            state = newState;
+            rampTarget = target;
+            const float delta = target - currentEnvelope;
+            if (std::isfinite(frames) && frames > 0.f && delta != 0.f)
+            {
+                rampRemaining = frames;
+                rampStep = delta / frames;
+            }
+            else
+            {
+                rampRemaining = 0.f;
+                rampStep = 0.f;
+            }
+        }
+
+        void beginAttack(bool gateConnected, bool oneShot)
+        {
+            const float attackLevel = SanitizeLevel(m_attackLevel->valueFloat());
+            const float attackTime = SanitizeDuration(m_attackTime->valueFloat());
+            const float delta = attackLevel - currentEnvelope;
+
+            // Preserve LabSound's retrigger timing: attack duration is
+            // proportionally shorter when starting from a non-zero level.
+            float frames = 0.f;
+            if (attackTime > 0.f && delta != 0.f)
+            {
+                if (attackLevel > 0.f && delta > 0.f)
+                    frames = attackTime * cached_sample_rate * (delta / attackLevel);
+                else
+                    frames = attackTime * cached_sample_rate;
+            }
+
+            autoReleaseAfterSustain = (!gateConnected || oneShot);
+            startRamp(ADSRState::ATTACK, attackLevel, frames);
+        }
+
+        void enterDecay()
+        {
+            const float sustainLevel = SanitizeLevel(m_sustainLevel->valueFloat());
+            const float decayTime = SanitizeDuration(m_decayTime->valueFloat());
+            startRamp(ADSRState::DECAY, sustainLevel, decayTime * cached_sample_rate);
+        }
+
+        void enterSustain()
+        {
+            state = ADSRState::SUSTAIN;
+            rampRemaining = 0.f;
+            rampStep = 0.f;
+            if (autoReleaseAfterSustain)
+            {
+                const float sustainFrames = SanitizeDuration(m_sustainTime->valueFloat()) * cached_sample_rate;
+                sustainRemaining = std::isfinite(sustainFrames) ? sustainFrames : 0.f;
+            }
+            else
+                sustainRemaining = 0.f;
+        }
+
+        void enterRelease()
+        {
+            const float releaseTime = SanitizeDuration(m_releaseTime->valueFloat());
+            startRamp(ADSRState::RELEASE, 0.f, releaseTime * cached_sample_rate);
+        }
+
+        void advanceEnvelope()
+        {
+            // A loop is used so zero-duration segments can be crossed in the
+            // same sample, matching the original queued-segment semantics.
+            for (int guard = 0; guard < 8; ++guard)
+            {
+                switch (state)
+                {
+                    case ADSRState::IDLE:
+                        currentEnvelope = 0.f;
+                        return;
+
+                    case ADSRState::ATTACK:
+                        if (rampRemaining <= 0.f)
+                        {
+                            currentEnvelope = rampTarget;
+                            enterDecay();
+                            continue;
+                        }
+                        currentEnvelope += rampStep;
+                        rampRemaining -= 1.f;
+                        if (rampRemaining <= 0.f)
+                        {
+                            currentEnvelope = rampTarget;
+                            enterDecay();
+                        }
+                        return;
+
+                    case ADSRState::DECAY:
+                        if (rampRemaining <= 0.f)
+                        {
+                            currentEnvelope = rampTarget;
+                            enterSustain();
+                            continue;
+                        }
+                        currentEnvelope += rampStep;
+                        rampRemaining -= 1.f;
+                        if (rampRemaining <= 0.f)
+                        {
+                            currentEnvelope = rampTarget;
+                            enterSustain();
+                        }
+                        return;
+
+                    case ADSRState::SUSTAIN:
+                        if (!autoReleaseAfterSustain)
+                            return;
+                        if (sustainRemaining <= 0.f)
+                        {
+                            enterRelease();
+                            continue;
+                        }
+                        sustainRemaining -= 1.f;
+                        return;
+
+                    case ADSRState::RELEASE:
+                        if (rampRemaining <= 0.f)
+                        {
+                            currentEnvelope = 0.f;
+                            state = ADSRState::IDLE;
+                            return;
+                        }
+                        currentEnvelope += rampStep;
+                        rampRemaining -= 1.f;
+                        if (rampRemaining <= 0.f)
+                        {
+                            currentEnvelope = 0.f;
+                            state = ADSRState::IDLE;
+                        }
+                        return;
+                }
+            }
+        }
+
         // Processes the source to destination bus. The number of channels must match in source and destination.
         virtual void process(ContextRenderLock & r, const lab::AudioBus * sourceBus, lab::AudioBus* destinationBus, int framesToProcess) override
         {
-            using std::deque;
-
             if (!destinationBus->numberOfChannels())
                 return;
 
@@ -66,7 +226,7 @@ namespace lab
                 return;
             }
 
-            if (framesToProcess != _gateArray.size()) 
+            if (framesToProcess != _gateArray.size())
                 _gateArray.resize(framesToProcess);
             if (envelope.size() != framesToProcess)
                 envelope.resize(framesToProcess);
@@ -90,84 +250,62 @@ namespace lab
             }
 
             // oneshot == false means gate controls Attack/Sustain
-            // oneshot == true means sustain param controls sustain
-            bool oneshot = m_oneShot->valueBool();
+            // oneshot == true means sustainTime controls sustain and auto-release
+            const bool oneshot = m_oneShot->valueBool();
 
             cached_sample_rate = r.context()->sampleRate();
             for (int i = 0; i < framesToProcess; ++i)
             {
-                if (_currentGate == 0 && _gateArray[i] > 0)
+                const bool gateOn = _gateArray[i] > 0.f;
+                if (!gateOpen && gateOn)
                 {
-                    // attack begin
-                    _currentGate = 1;
-                    _lerp.clear();  // forget all previous lerps
-                    float attackLevel = m_attackLevel->valueFloat();
-                    float attackDelta = m_attackLevel->valueFloat() - currentEnvelope;
-                    float attackRatio = attackDelta / attackLevel;
-                    float attackSteps = m_attackTime->valueFloat() * attackRatio * cached_sample_rate;
-                    float attackStepSize = attackDelta / attackSteps;
-
-                    _lerp.emplace_back(LerpTarget{ attackSteps, attackStepSize });
-
-                    float sustainLevel = m_sustainLevel->valueFloat();
-                    float decaySteps = m_decayTime->valueFloat() * cached_sample_rate;
-                    float decayStepSize = (sustainLevel - attackLevel) / decaySteps;
-                    _lerp.emplace_back(LerpTarget{ decaySteps, decayStepSize });
-
-                    if (!gate_is_connected || oneshot)
-                    {
-                        // if the gate is not connected, automate the sustain and release.
-                        float sustainSteps = m_sustainTime->valueFloat() * cached_sample_rate;
-                        _lerp.emplace_back(LerpTarget{ sustainSteps, 0.f });
-                        float releaseSteps = m_releaseTime->valueFloat() * cached_sample_rate;
-                        _lerp.emplace_back(LerpTarget{ releaseSteps, -sustainLevel / releaseSteps });
-                    }
+                    // Rising gate edge: start attack from the current envelope level.
+                    gateOpen = true;
+                    beginAttack(gate_is_connected, oneshot);
                     envelope[i] = currentEnvelope;
                 }
-                else if (_currentGate > 0 && _gateArray[i] == 0)
+                else if (gateOpen && !gateOn)
                 {
-                    // release begin
-                    _currentGate = 0;
-                    _lerp.clear();  // forget all previous lerps
-                    float releaseSteps = m_releaseTime->valueFloat() * cached_sample_rate;
-                    _lerp.emplace_back(LerpTarget{ releaseSteps, -currentEnvelope / releaseSteps });
+                    // Falling gate edge: release from the current level.
+                    gateOpen = false;
+                    if (state != ADSRState::IDLE && currentEnvelope > 0.f)
+                        enterRelease();
+                    else
+                    {
+                        currentEnvelope = 0.f;
+                        state = ADSRState::IDLE;
+                    }
                     envelope[i] = currentEnvelope;
                 }
                 else
                 {
-                    bool assigned = false;
-                    while (_lerp.size())
-                    {
-                        LerpTarget& front = _lerp.front();
-                        if (front.t > 0)
-                        {
-                            currentEnvelope += front.dvdt;
-                            envelope[i] = currentEnvelope;
-                            front.t -= 1.f;
-                            assigned = true;
-                            break;
-                        }
-                        else
-                            _lerp.pop_front();
-                    }
-                    if (!assigned)
-                        envelope[i] = currentEnvelope;
+                    advanceEnvelope();
+                    envelope[i] = currentEnvelope;
                 }
             }
 
             destinationBus->copyWithSampleAccurateGainValuesFrom(*sourceBus, envelope.data(), framesToProcess);
         }
 
-        virtual void reset() override { }
+        virtual void reset() override
+        {
+            resetEnvelope();
+        }
 
         virtual double tailTime(ContextRenderLock & r) const override { return 0; }
         virtual double latencyTime(ContextRenderLock & r) const override { return 0; }
 
-        float _currentGate{ 0.0 };
+        ADSRState state{ ADSRState::IDLE };
+        bool gateOpen{ false };
 
         float currentEnvelope{ 0.f };
-        std::vector<float> envelope;
+        float rampTarget{ 0.f };
+        float rampRemaining{ 0.f };
+        float rampStep{ 0.f };
+        float sustainRemaining{ 0.f };
+        bool autoReleaseAfterSustain{ false };
 
+        std::vector<float> envelope;
         std::vector<float> _gateArray;
 
         std::shared_ptr<AudioParam> m_gate;
@@ -185,12 +323,12 @@ namespace lab
     // Public ADSRNode //
     /////////////////////
 
-    ADSRNode::ADSRNode(AudioContext& ac) 
+    ADSRNode::ADSRNode(AudioContext& ac)
         : AudioNode(ac, *desc())
         , adsr_impl(new ADSRNodeImpl)
     {
         addInput(std::unique_ptr<AudioNodeInput>(new AudioNodeInput(this)));
-        
+
         adsr_impl->m_gate = param("gate");
 
         adsr_impl->m_oneShot = setting("oneShot");
@@ -228,8 +366,8 @@ namespace lab
         return adsr_impl->m_gate;
     }
 
-    void ADSRNode::set(float attack_time, float attack_level, 
-        float decay_time, float sustain_time, float sustain_level, 
+    void ADSRNode::set(float attack_time, float attack_level,
+        float decay_time, float sustain_time, float sustain_level,
         float release_time)
     {
         adsr_impl->m_attackTime->setFloat(attack_time);
@@ -244,7 +382,7 @@ namespace lab
     std::shared_ptr<AudioSetting> ADSRNode::oneShot() const      { return adsr_impl->m_oneShot;      }
     std::shared_ptr<AudioSetting> ADSRNode::attackTime() const   { return adsr_impl->m_attackTime;   }
     std::shared_ptr<AudioSetting> ADSRNode::attackLevel() const  { return adsr_impl->m_attackLevel;  }
-    std::shared_ptr<AudioSetting> ADSRNode::decayTime() const    { return adsr_impl->m_decayTime;    } 
+    std::shared_ptr<AudioSetting> ADSRNode::decayTime() const    { return adsr_impl->m_decayTime;    }
     std::shared_ptr<AudioSetting> ADSRNode::sustainTime() const  { return adsr_impl->m_sustainTime;  }
     std::shared_ptr<AudioSetting> ADSRNode::sustainLevel() const { return adsr_impl->m_sustainLevel; }
     std::shared_ptr<AudioSetting> ADSRNode::releaseTime() const  { return adsr_impl->m_releaseTime;  }
@@ -254,9 +392,12 @@ namespace lab
     {
         if (!r.context())
             return true;
+        return adsr_impl->state == ADSRState::IDLE;
+    }
 
-        double now = r.context()->currentTime();
-        return adsr_impl->_lerp.size() > 0;
+    ADSRState ADSRNode::state() const
+    {
+        return adsr_impl->state;
     }
 
     void ADSRNode::process(ContextRenderLock& r, int bufferSize)
@@ -283,7 +424,7 @@ namespace lab
     void ADSRNode::reset(ContextRenderLock&)
     {
         gate()->setValue(0.f);
+        adsr_impl->reset();
     }
-
 
 } // End namespace lab

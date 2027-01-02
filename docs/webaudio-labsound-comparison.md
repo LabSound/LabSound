@@ -252,6 +252,10 @@ Parameters/Settings:
 - `gate()`: Control signal for triggering the envelope
 - `oneShot()`: Boolean for one-shot vs. sustained mode
 - Time/level parameters for each phase of the envelope
+- `state()` / `finished()`: explicit `IDLE`/`ATTACK`/`DECAY`/`SUSTAIN`/`RELEASE` state; `finished()` becomes true when the release reaches `IDLE`
+- `reset()`: closes the gate and returns the envelope to `IDLE`
+
+Envelope segments are piecewise-linear; exponential target-ratio curves are not currently provided.
 
 ### BPMDelayNode
 

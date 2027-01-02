@@ -11,6 +11,14 @@
 namespace lab
 {
 
+enum class ADSRState
+{
+    IDLE = 0,
+    ATTACK,
+    DECAY,
+    SUSTAIN,
+    RELEASE
+};
 
 class ADSRNode : public AudioNode
 {
@@ -25,8 +33,11 @@ public:
     virtual const char* name() const override { return static_name(); }
     static AudioNodeDescriptor * desc();
 
-    // This function will return true after the release period (only if a noteOff has been issued). 
+    // Returns true while the envelope is idle (before the first gate, or after
+    // the release segment has completed). While any envelope segment is active
+    // this returns false.
     bool finished(ContextRenderLock &);
+    ADSRState state() const;
 
     void set(float attack_time, float attack_level, float decay_time, float sustain_time, float sustain_level, float release_time);
 
@@ -35,9 +46,10 @@ public:
     virtual double tailTime(ContextRenderLock& r) const override { return 0.; }
     virtual double latencyTime(ContextRenderLock& r) const override { return 0.f; }
 
-    // gate is a two state signal. Changing the gate signal to one means that the attack/decay segment will start
-    // If oneShot is false, sustainTime is ignored, and sustain is held until gain goes to zero.
-    // If oneShot is true, transitioning the gate to zero has no effect.
+    // gate is a two state signal. Changing the gate signal from low to high starts the attack/decay segments.
+    // If oneShot is false and the gate is signal-connected, sustainTime is ignored and sustain is held
+    // until the gate goes to zero. If oneShot is true, or the gate is not signal-connected, sustainTime
+    // elapses automatically and release follows.
     std::shared_ptr<AudioParam> gate() const; // gate signal
     std::shared_ptr<AudioSetting> oneShot() const;  // If false, gate controls attack and sustain, else sustainTime controls sustain
 
