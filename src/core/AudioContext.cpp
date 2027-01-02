@@ -9,6 +9,7 @@
 #include "LabSound/core/AudioNodeInput.h"
 #include "LabSound/core/AudioNodeOutput.h"
 #include "LabSound/core/OscillatorNode.h"
+#include "LabSound/core/PeriodicWave.h"
 #include "internal/HRTFDatabase.h"
 
 #include "LabSound/extended/AudioContextLock.h"
@@ -25,6 +26,7 @@
 #include "libnyquist/Encoders.h"
 
 #include <assert.h>
+#include <cmath>
 #include <queue>
 #include <stdio.h>
 
@@ -802,6 +804,25 @@ float AudioContext::sampleRate() const
         return 0.f;
 
     return dn->getSamplingInfo().sampling_rate;
+}
+
+std::shared_ptr<PeriodicWave> AudioContext::createPeriodicWave(const std::vector<float> & real,
+                                                               const std::vector<float> & imag,
+                                                               bool disableNormalization)
+{
+    const float sr = sampleRate();
+    if (!(sr > 0.0f) || !std::isfinite(sr))
+        throw std::runtime_error("AudioContext::createPeriodicWave requires a valid sample rate");
+    return std::make_shared<PeriodicWave>(sr, real, imag, disableNormalization);
+}
+
+std::shared_ptr<PeriodicWave> AudioContext::createPeriodicWave(OscillatorType basicWaveform,
+                                                               bool disableNormalization)
+{
+    const float sr = sampleRate();
+    if (!(sr > 0.0f) || !std::isfinite(sr))
+        throw std::runtime_error("AudioContext::createPeriodicWave requires a valid sample rate");
+    return std::make_shared<PeriodicWave>(sr, basicWaveform, disableNormalization);
 }
 
 void AudioContext::startOfflineRendering()

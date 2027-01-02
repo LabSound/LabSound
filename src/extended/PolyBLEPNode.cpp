@@ -370,6 +370,8 @@ public:
         t -= bitwise_or_zero(t);
     }
 
+    double phase() const { return t; }
+
     double getPhaseAndIncrement()
     {
         const double sample = get();
@@ -467,25 +469,8 @@ void PolyBLEPNode::setWaveformSettingIndex(uint32_t index)
         m_type->setUint32(index);
 }
 
-void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int offset, int count)
+void PolyBLEPNode::preparePolyBLEPValues(ContextRenderLock & r, int bufferSize, int offset, int count)
 {
-    AudioBus * outputBus = output(0)->bus(r);
-    if (!outputBus || !r.context() || !isInitialized() || !outputBus->numberOfChannels())
-    {
-        if (outputBus)
-            outputBus->zero();
-        return;
-    }
-
-    const float sample_rate = r.context()->sampleRate();
-    polyblep->setSampleRate(sample_rate);
-
-    if (count <= 0 || waveformRendersSilence())
-    {
-        outputBus->zero();
-        return;
-    }
-
     const int quantumFrameOffset = offset;
     const int endFrame = offset + count;
     const int neededFrames = std::max(bufferSize, endFrame);
@@ -558,6 +543,46 @@ void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int of
         for (int i = quantumFrameOffset; i < endFrame; ++i)
             biases[i] = safeBias;
     }
+}
+
+double PolyBLEPNode::currentPhase() const
+{
+    return polyblep ? polyblep->phase() : 0.0;
+}
+
+void PolyBLEPNode::setCurrentPhase(double phase)
+{
+    if (polyblep)
+        polyblep->syncToPhase(phase);
+}
+
+void PolyBLEPNode::processPolyBLEP(ContextRenderLock & r, int bufferSize, int offset, int count)
+{
+    AudioBus * outputBus = output(0)->bus(r);
+    if (!outputBus || !r.context() || !isInitialized() || !outputBus->numberOfChannels())
+    {
+        if (outputBus)
+            outputBus->zero();
+        return;
+    }
+
+    const float sample_rate = r.context()->sampleRate();
+    polyblep->setSampleRate(sample_rate);
+
+    if (count <= 0 || waveformRendersSilence())
+    {
+        outputBus->zero();
+        return;
+    }
+
+    preparePolyBLEPValues(r, bufferSize, offset, count);
+
+    const int quantumFrameOffset = offset;
+    const int endFrame = offset + count;
+    const float * phaseIncrements = m_phaseIncrements.data();
+    const float * detuneValues = m_detuneValues.data();
+    const float * amplitudes = m_amplitudeValues.data();
+    const float * biases = m_biasValues.data();
 
     // Calculate and write the active frames; frames outside [offset, offset + count)
     // are zeroed by AudioNode's scheduling preamble.

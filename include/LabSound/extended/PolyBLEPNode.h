@@ -68,6 +68,12 @@ protected:
     int waveformSettingIndex() const;
     void setWaveformSettingIndex(uint32_t index);
 
+    // Shared control-value preparation and phase access for PolyBLEPNode
+    // subclasses that add another synthesis path (for example PeriodicWave).
+    void preparePolyBLEPValues(ContextRenderLock & r, int bufferSize, int offset, int count);
+    double currentPhase() const;
+    void setCurrentPhase(double phase);
+
 public:
     PolyBLEPNode(AudioContext & ac);
     virtual ~PolyBLEPNode();

@@ -352,6 +352,11 @@ labsound_add_test(
         "LABSOUND_TEST_HRTF_DIR=\"${LABSOUND_ROOT}/assets/hrtf\"")
 
 labsound_add_test(
+    NAME oscillator_periodic_wave_test
+    SOURCES oscillator_periodic_wave_test.cpp
+    LABELS smoke node oscillator periodic_wave)
+
+labsound_add_test(
     NAME logging_smoke_test
     SOURCES logging_smoke_test.cpp
     LABELS smoke logging)

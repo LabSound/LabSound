@@ -685,9 +685,11 @@ recorded and asserted as documented:
   index 0 maps to unsupported `PANNING_NONE` and throws from the setting
   callback (valid `1` EqualPower and `2` HRTF-unavailable fallback are safe);
   `Delay.delayTime` clamps finite out-of-range values to `[0, maxDelay]`;
-  `SuperSaw.sawCount=0` is finite silence; `Oscillator` types `None`/`Custom`
-  produce finite silence; ADSR zero numeric settings remain finite. Invalid
-  setting indices are rejected by `AudioSetting`.
+  `SuperSaw.sawCount=0` is finite silence; `Oscillator` type `None` and
+  `Custom` without an attached `PeriodicWave` produce finite silence (with a
+  wave attached, `Custom` renders the band-limited tables); ADSR zero numeric
+  settings remain finite. Invalid setting indices are rejected by
+  `AudioSetting`.
 
 ## Spec-derived and cross-implementation reference oracles
 
@@ -710,11 +712,14 @@ equal-power/inverse-distance gains, and direct NumPy convolution.
     `OscillatorNode` became a thin subclass of `PolyBLEPNode`, `SQUARE`,
     `SAWTOOTH` (mapped to PolyBLEP RAMP), and `TRIANGLE` match independent
     analytic PolyBLEP band-limited references rather than the ideal naive
-    exports in `reference_data/` (documented deviation from W3C PeriodicWave
-    tables; residual PolyBLEP aliasing applies). `FAST_SINE` maps to `SINE`,
-    `FALLING_SAWTOOTH` maps to the LabSound PolyBLEP falling-saw waveform, and
-    `CUSTOM` remains unsupported (silence). These mapping details are
-    LabSound-specific extensions/quirks.
+    exports in `reference_data/` (residual PolyBLEP aliasing applies).
+    `FAST_SINE` maps to `SINE` and `FALLING_SAWTOOTH` maps to the LabSound
+    PolyBLEP falling-saw waveform. `CUSTOM` renders an attached W3C-style
+    `PeriodicWave` via `OscillatorNode::setPeriodicWave()`; waves can be made
+    through `AudioContext::createPeriodicWave()` or directly with
+    `PeriodicWave`, support `disableNormalization`, and use FFT-generated
+    band-limited tables with pitch-range interpolation. Standard waveform
+    mappings remain LabSound-specific deviations from W3C PeriodicWave tables.
   - `BiquadFilterNode`: low/high/band-pass, shelves, peaking, notch, all-pass
     coefficient formulas follow the W3C/WebKit biquad table; `FILTER_NONE`
     bypass is a LabSound extension, and per-block de-zippered coefficient
@@ -1316,22 +1321,29 @@ interposition/quarantine changes accounting) while metrics are still reported.
   modulation, parameter and setting changes, exact multi-call frame accounting,
   reset/stop silence, clean wiring-failure reporting via fixture `connect()`,
   and offline null-device execution.
-- **Oscillator (`Oscillator_1_0`, `oscillator_node_smoke_test`)** — scheduled
-  source with one output and no inputs; `type` is an enum setting (`None`,
-  `Sine`, `FastSine`, `Square`, `Sawtooth`, `Falling Sawtooth`, `Triangle`,
-  `Custom`) and `frequency`, `detune`, `amplitude`, `bias` are parameters. It
-  must be started with `start(when)` before rendering (an unstarted oscillator
-  is silent). The default graph connects output 0 directly to the destination.
-  `OscillatorNode` is now a thin header-only compatibility subclass of
-  `PolyBLEPNode` with no separate DSP implementation: `SINE`/`FAST_SINE` ->
-  `PolyBLEPType::SINE`, `SQUARE` -> `SQUARE`, `SAWTOOTH` -> `RAMP`,
-  `FALLING_SAWTOOTH` -> `FALLING_SAWTOOTH`, `TRIANGLE` -> `TRIANGLE`, and
-  `NONE`/`CUSTOM` render silence. `oscillator_node_oracle_test` locks the
-  subclass/mapping equivalence sample-for-sample against `PolyBLEPNode`, plus
-  band-limited alias reduction, frequency/detune/amplitude/bias laws, FM
-  sidebands, delayed start, and lifecycle; the smoke test covers registry
-  defaults, waveform types, frequency/amplitude, start/stop, teardown, and
-  restart.
+- **Oscillator (`Oscillator_1_0`, `oscillator_node_smoke_test`,
+  `oscillator_periodic_wave_test`)** — scheduled source with one output and no
+  inputs; `type` is an enum setting (`None`, `Sine`, `FastSine`, `Square`,
+  `Sawtooth`, `Falling Sawtooth`, `Triangle`, `Custom`) and `frequency`,
+  `detune`, `amplitude`, `bias` are parameters. It must be started with
+  `start(when)` before rendering (an unstarted oscillator is silent). The
+  default graph connects output 0 directly to the destination. Standard
+  waveforms map onto the shared `PolyBLEPNode` synthesis path:
+  `SINE`/`FAST_SINE` -> `PolyBLEPType::SINE`, `SQUARE` -> `SQUARE`, `SAWTOOTH`
+  -> `RAMP`, `FALLING_SAWTOOTH` -> `FALLING_SAWTOOTH`, `TRIANGLE` ->
+  `TRIANGLE`; `NONE` and `CUSTOM` without an attached `PeriodicWave` render
+  silence. `setPeriodicWave()` attaches a `PeriodicWave` and selects `CUSTOM`;
+  `Custom` renders its band-limited wavetables using the same per-sample
+  frequency/detune/amplitude/bias control values and shared phase as the
+  PolyBLEP path. `oscillator_node_oracle_test` locks the subclass/mapping
+  equivalence sample-for-sample against `PolyBLEPNode`, plus band-limited alias
+  reduction, frequency/detune/amplitude/bias laws, FM sidebands, delayed start,
+  and lifecycle. `oscillator_periodic_wave_test` covers context/direct
+  `PeriodicWave` construction, Fourier real/imag waveforms, normalization and
+  `disableNormalization`, phase continuity across waveform switching, alias
+  reduction, validation errors, and 44.1/48/96 kHz rendering; the smoke test
+  covers registry defaults, waveform types, frequency/amplitude, start/stop,
+  teardown, and restart.
 - **SampledAudio (`SampledAudio_1_0`, `sampledaudio_node_smoke_test`)** —
   scheduled source with one output and no inputs. Assign playback content with
   `setBus(bus)` (bus loaded from a fixture asset via `loadAudioAsset`) and queue

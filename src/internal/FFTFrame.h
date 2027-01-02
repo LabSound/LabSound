@@ -47,6 +47,17 @@ public:
     void computeInverseFFT(float * data);
     void multiply(const FFTFrame & frame);  // multiplies ourself with frame : effectively operator*=()
 
+    // Scale that converts single-sided Fourier coefficients (x(t) = sum(real[k] cos + imag[k] sin))
+    // into this backend's packed frequency-domain storage before computeInverseFFT().
+    float fourierCoefficientScale() const
+    {
+#if USE_ACCELERATE_FFT
+        return static_cast<float>(m_FFTSize);
+#else
+        return 0.5f * static_cast<float>(m_FFTSize);
+#endif
+    }
+
     float * realData() const;
     float * imagData() const;
 

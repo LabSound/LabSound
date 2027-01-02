@@ -9,50 +9,29 @@
 #include "LabSound/core/AudioParamDescriptor.h"
 #include "LabSound/core/AudioSettingDescriptor.h"
 #include "LabSound/core/Macros.h"
+#include "LabSound/core/PeriodicWave.h"
 #include "LabSound/extended/PolyBLEPNode.h"
+
+#include <memory>
 
 namespace lab
 {
 
 class AudioContext;
 
-// OscillatorNode is a thin compatibility subclass of PolyBLEPNode. It keeps
-// the Oscillator_1_0 type/setting names and maps them onto the shared
-// band-limited PolyBLEP synthesis implementation.
+// OscillatorNode is a compatibility subclass of PolyBLEPNode. It keeps the
+// Oscillator_1_0 type/setting names and maps the standard waveforms onto the
+// shared band-limited PolyBLEP synthesis implementation. CUSTOM renders the
+// attached PeriodicWave using its band-limited wavetables.
 
 class OscillatorNode : public PolyBLEPNode
 {
 protected:
-    PolyBLEPType mappedWaveformType() const override
-    {
-        switch (type())
-        {
-            case SINE:
-            case FAST_SINE:
-                return PolyBLEPType::SINE;
-            case SQUARE:
-                return PolyBLEPType::SQUARE;
-            case SAWTOOTH:
-                return PolyBLEPType::RAMP;
-            case FALLING_SAWTOOTH:
-                return PolyBLEPType::FALLING_SAWTOOTH;
-            case TRIANGLE:
-                return PolyBLEPType::TRIANGLE;
-            case OSCILLATOR_NONE:
-            case CUSTOM:
-            default:
-                return PolyBLEPType::SINE;
-        }
-    }
-
-    bool waveformRendersSilence() const override
-    {
-        const OscillatorType t = type();
-        return t == OSCILLATOR_NONE || t == CUSTOM;
-    }
+    PolyBLEPType mappedWaveformType() const override;
+    bool waveformRendersSilence() const override;
 
 public:
-    OscillatorNode(AudioContext& ac)
+    explicit OscillatorNode(AudioContext & ac)
         : PolyBLEPNode(ac, *desc())
     {
         setType(SINE);
@@ -90,10 +69,19 @@ public:
         setWaveformSettingIndex(static_cast<uint32_t>(type));
     }
 
-    void process_oscillator(ContextRenderLock & r, int bufferSize, int offset, int count)
-    {
-        processPolyBLEP(r, bufferSize, offset, count);
-    }
+    // W3C setPeriodicWave(): attaches a band-limited PeriodicWave and selects
+    // the CUSTOM waveform type. A null wave is allowed and renders silence.
+    void setPeriodicWave(std::shared_ptr<PeriodicWave> periodicWave);
+    std::shared_ptr<PeriodicWave> periodicWave() const { return m_periodicWave; }
+
+    virtual void process(ContextRenderLock & r, int bufferSize) override;
+
+    void process_oscillator(ContextRenderLock & r, int bufferSize, int offset, int count);
+
+private:
+    void processPeriodicWave(ContextRenderLock & r, int bufferSize, int offset, int count);
+
+    std::shared_ptr<PeriodicWave> m_periodicWave;
 };
 
 }  // namespace lab

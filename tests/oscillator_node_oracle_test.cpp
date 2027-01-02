@@ -4,7 +4,7 @@
 // compatibility subclass of PolyBLEPNode:
 //  - subclass/setting/type mapping equivalence with PolyBLEPNode waveforms,
 //    including FAST_SINE -> SINE and SAWTOOTH -> RAMP;
-//  - OscillatorType names/defaults/params/settings and NONE/CUSTOM silence;
+//  - OscillatorType names/defaults/params/settings and NONE/custom-without-wave silence;
 //  - band-limited waveform laws (fundamental/RMS/peak) and alias reduction
 //    versus naive square/sawtooth;
 //  - frequency/detune/amplitude/bias laws and extreme finite values;
@@ -435,7 +435,7 @@ int main()
         }
     }
 
-    // NONE and CUSTOM types render finite silence; CUSTOM remains unsupported.
+    // NONE and CUSTOM without an attached PeriodicWave render finite silence.
     for (OscillatorType type : {OSCILLATOR_NONE, CUSTOM})
     {
         OscillatorOracleFixture fixture;

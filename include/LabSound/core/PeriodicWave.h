@@ -17,10 +17,17 @@ namespace lab
 class PeriodicWave
 {
 public:
-    PeriodicWave(const float sampleRate, OscillatorType basicWaveform);
-    PeriodicWave(const float sampleRate, OscillatorType basicWaveform, std::vector<float> & real, std::vector<float> & imag);
+    PeriodicWave(float sampleRate, OscillatorType basicWaveform, bool disableNormalization = false);
+    PeriodicWave(float sampleRate, const std::vector<float> & real, const std::vector<float> & imag, bool disableNormalization = false);
+
+    // Legacy coefficient constructor retained for source compatibility. The
+    // basicWaveform argument was unused by the original implementation.
+    PeriodicWave(float sampleRate, OscillatorType basicWaveform, std::vector<float> & real, std::vector<float> & imag);
 
     ~PeriodicWave();
+
+    PeriodicWave(const PeriodicWave &) = delete;
+    PeriodicWave & operator=(const PeriodicWave &) = delete;
 
     // Returns pointers to the lower and higher wavetable data for the pitch range containing
     // the given fundamental frequency. These two tables are in adjacent "pitch" ranges
@@ -28,7 +35,16 @@ public:
     // at this fundamental frequency. The lower wavetable is the next range containing fewer partials than the higher wavetable.
     // Interpolation between these two tables can be made according to tableInterpolationFactor.
     // Where values from 0 -> 1 interpolate between lower -> higher.
-    void waveDataForFundamentalFrequency(float, float *& lowerWaveData, float *& higherWaveData, float & tableInterpolationFactor);
+    void waveDataForFundamentalFrequency(float fundamentalFrequency,
+                                         const float *& lowerWaveData,
+                                         const float *& higherWaveData,
+                                         float & tableInterpolationFactor) const;
+
+    // Legacy mutable-pointer overload retained for source compatibility.
+    void waveDataForFundamentalFrequency(float fundamentalFrequency,
+                                         float *& lowerWaveData,
+                                         float *& higherWaveData,
+                                         float & tableInterpolationFactor);
 
     // Returns the scalar multiplier to the oscillator frequency to calculate wave table phase increment.
     float rateScale() const { return m_rateScale; }
@@ -36,10 +52,12 @@ public:
     unsigned periodicWaveSize() const;
 
 private:
+    void initialize(float sampleRate);
     void generateBasicWaveform(OscillatorType);
 
-    int m_numberOfRanges;
-    float m_centsPerRange;
+    bool m_disableNormalization = false;
+    int m_numberOfRanges = 0;
+    float m_centsPerRange = 0;
 
     // The lowest frequency (in Hertz) where playback will include all of the partials.
     // Playing back lower than this frequency will gradually lose more high-frequency information.
@@ -56,7 +74,7 @@ private:
     int numberOfPartialsForRange(int rangeIndex) const;
 
     // Creates tables based on numberOfComponents Fourier coefficients.
-    void createBandLimitedTables(const float * real, const float * imag, int numberOfComponents);
+    void createBandLimitedTables(const float * real, const float * imag, int numberOfComponents, bool disableNormalization);
 
     std::vector<std::unique_ptr<AudioFloatArray>> m_bandLimitedTables;
 };

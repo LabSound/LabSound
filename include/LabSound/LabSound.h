@@ -27,6 +27,7 @@
 #include "LabSound/core/GainNode.h"
 #include "LabSound/core/OscillatorNode.h"
 #include "LabSound/core/PannerNode.h"
+#include "LabSound/core/PeriodicWave.h"
 #include "LabSound/core/SampledAudioNode.h"
 #include "LabSound/core/StereoPannerNode.h"
 #include "LabSound/core/WaveShaperNode.h"

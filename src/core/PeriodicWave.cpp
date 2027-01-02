@@ -12,8 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <exception>
-#include <iostream>
+#include <stdexcept>
 
 // The number of bands per octave.  Each octave will have this many entries in the wave tables.
 const unsigned kNumberOfOctaveBands = 3;
@@ -29,47 +28,48 @@ namespace lab
 
 using namespace VectorMath;
 
-PeriodicWave::PeriodicWave(const float sampleRate, OscillatorType basicWaveform)
-    : m_centsPerRange(CentsPerRange)
-    , m_sampleRate(sampleRate)
+PeriodicWave::PeriodicWave(float sampleRate, OscillatorType basicWaveform, bool disableNormalization)
+    : m_disableNormalization(disableNormalization)
+    , m_centsPerRange(CentsPerRange)
 {
-    float nyquist = 0.5f * m_sampleRate;
-    m_lowestFundamentalFrequency = nyquist / maxNumberOfPartials();
-    m_rateScale = periodicWaveSize() / m_sampleRate;
-
-    // Compute the number of ranges needed to cover the entire frequency range, assuming
-    // kNumberOfOctaveBands per octave.
-    m_numberOfRanges = static_cast<int>(0.5f + kNumberOfOctaveBands * log2f(static_cast<float>(periodicWaveSize())));
-
+    initialize(sampleRate);
     generateBasicWaveform(basicWaveform);
 }
 
-PeriodicWave::PeriodicWave(const float sampleRate, OscillatorType basicWaveform, std::vector<float> & real, std::vector<float> & imag)
-    : m_centsPerRange(CentsPerRange)
-    , m_sampleRate(sampleRate)
+PeriodicWave::PeriodicWave(float sampleRate, const std::vector<float> & real, const std::vector<float> & imag, bool disableNormalization)
+    : m_disableNormalization(disableNormalization)
+    , m_centsPerRange(CentsPerRange)
 {
-    float nyquist = 0.5f * m_sampleRate;
-    m_lowestFundamentalFrequency = nyquist / maxNumberOfPartials();
-    m_rateScale = periodicWaveSize() / m_sampleRate;
+    initialize(sampleRate);
+    if (real.empty() || real.size() != imag.size())
+        throw std::invalid_argument("PeriodicWave: real and imag coefficient arrays must be non-empty and the same size");
+    createBandLimitedTables(real.data(), imag.data(), static_cast<int>(real.size()), m_disableNormalization);
+}
 
-    // Compute the number of ranges needed to cover the entire frequency range, assuming
-    // kNumberOfOctaveBands per octave.
-    m_numberOfRanges = static_cast<int>(0.5f + kNumberOfOctaveBands * log2f(static_cast<float>(periodicWaveSize())));
-
-    bool isGood = real.size() == imag.size() && real.size() > 0;
-
-    if (isGood)
-    {
-        createBandLimitedTables(&real[0], &imag[0], static_cast<int>(real.size()));
-    }
-    else
-    {
-        throw std::runtime_error("Bad FFT data");
-    }
+PeriodicWave::PeriodicWave(float sampleRate, OscillatorType basicWaveform, std::vector<float> & real, std::vector<float> & imag)
+    : PeriodicWave(sampleRate, static_cast<const std::vector<float> &>(real),
+                   static_cast<const std::vector<float> &>(imag), false)
+{
+    (void) basicWaveform;
 }
 
 PeriodicWave::~PeriodicWave()
 {
+}
+
+void PeriodicWave::initialize(float sampleRate)
+{
+    if (!(sampleRate > 0.0f) || !std::isfinite(sampleRate))
+        throw std::invalid_argument("PeriodicWave: sample rate must be positive and finite");
+
+    m_sampleRate = sampleRate;
+    float nyquist = 0.5f * m_sampleRate;
+    m_lowestFundamentalFrequency = nyquist / maxNumberOfPartials();
+    m_rateScale = periodicWaveSize() / m_sampleRate;
+
+    // Compute the number of ranges needed to cover the entire frequency range, assuming
+    // kNumberOfOctaveBands per octave.
+    m_numberOfRanges = static_cast<int>(0.5f + kNumberOfOctaveBands * log2f(static_cast<float>(periodicWaveSize())));
 }
 
 unsigned PeriodicWave::periodicWaveSize() const
@@ -84,7 +84,22 @@ unsigned PeriodicWave::periodicWaveSize() const
     return kMaxPeriodicWaveSize;
 }
 
-void PeriodicWave::waveDataForFundamentalFrequency(float fundamentalFrequency, float *& lowerWaveData, float *& higherWaveData, float & tableInterpolationFactor)
+void PeriodicWave::waveDataForFundamentalFrequency(float fundamentalFrequency,
+                                                    float *& lowerWaveData,
+                                                    float *& higherWaveData,
+                                                    float & tableInterpolationFactor)
+{
+    const float * lower = nullptr;
+    const float * higher = nullptr;
+    waveDataForFundamentalFrequency(fundamentalFrequency, lower, higher, tableInterpolationFactor);
+    lowerWaveData = const_cast<float *>(lower);
+    higherWaveData = const_cast<float *>(higher);
+}
+
+void PeriodicWave::waveDataForFundamentalFrequency(float fundamentalFrequency,
+                                                    const float *& lowerWaveData,
+                                                    const float *& higherWaveData,
+                                                    float & tableInterpolationFactor) const
 {
     // Negative frequencies are allowed, in which case we alias to the positive frequency.
     fundamentalFrequency = std::abs(fundamentalFrequency);
@@ -134,7 +149,7 @@ int PeriodicWave::numberOfPartialsForRange(int rangeIndex) const
 // Convert into time-domain wave tables.
 // One table is created for each range for non-aliasing playback at different playback rates.
 // Thus, higher ranges have more high-frequency partials culled out.
-void PeriodicWave::createBandLimitedTables(const float * realData, const float * imagData, int numberOfComponents)
+void PeriodicWave::createBandLimitedTables(const float * realData, const float * imagData, int numberOfComponents, bool disableNormalization)
 {
     float normalizationScale = 1.f;
 
@@ -154,12 +169,15 @@ void PeriodicWave::createBandLimitedTables(const float * realData, const float *
         float * realP = frame.realData();
         float * imagP = frame.imagData();
 
-        // Copy from loaded frequency data and generate the complex conjugate because of the way the
-        // inverse FFT is defined versus the values in the arrays.  Note also that although the IFFT
-        // does a scaling by 1/N, we take care of this when the normalization scaling is done.
-        float minusOne = -1;
+        // Copy from loaded frequency data and convert the Fourier coefficients
+        // into this backend's packed frequency-domain storage. Generate the
+        // complex conjugate because of the way the inverse FFT is defined versus
+        // the values in the arrays.
+        const float realScale = frame.fourierCoefficientScale();
+        const float imagScale = -realScale;
         memcpy(realP, realData, numberOfComponents * sizeof(*realP));
-        vsmul(imagData, 1, &minusOne, imagP, 1, numberOfComponents);
+        vsmul(realP, 1, &realScale, realP, 1, numberOfComponents);
+        vsmul(imagData, 1, &imagScale, imagP, 1, numberOfComponents);
 
         // Find the starting bin where we should start culling.  We need to clear out the highest
         // frequencies to band-limit the waveform.
@@ -185,12 +203,12 @@ void PeriodicWave::createBandLimitedTables(const float * realData, const float *
         frame.computeInverseFFT(data);
 
         // For the first range (which has the highest power), calculate its peak value then compute normalization scale.
-        if (!rangeIndex)
+        if (!rangeIndex && !disableNormalization)
         {
             float maxValue;
             vmaxmgv(data, 1, &maxValue, fftSize);
 
-            if (maxValue)
+            if (maxValue > 0.0f && std::isfinite(maxValue))
                 normalizationScale = 1.0f / maxValue;
         }
 
@@ -201,6 +219,9 @@ void PeriodicWave::createBandLimitedTables(const float * realData, const float *
 
 void PeriodicWave::generateBasicWaveform(OscillatorType shape)
 {
+    if (shape != SINE && shape != SQUARE && shape != SAWTOOTH && shape != TRIANGLE)
+        throw std::invalid_argument("PeriodicWave: unsupported basic waveform type");
+
     unsigned fftSize = periodicWaveSize();
     unsigned halfSize = fftSize / 2;
 
@@ -282,7 +303,7 @@ void PeriodicWave::generateBasicWaveform(OscillatorType shape)
         imagP[n] = b;
     }
 
-    createBandLimitedTables(realP, imagP, halfSize);
+    createBandLimitedTables(realP, imagP, static_cast<int>(halfSize), m_disableNormalization);
 }
 
 }  // namespace lab

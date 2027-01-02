@@ -161,13 +161,19 @@ Parameters:
 
 ### OscillatorNode
 
-**WebAudio**: Generates periodic waveforms.
+**WebAudio**: Generates periodic waveforms, including custom `PeriodicWave` waveforms via `setPeriodicWave`.
 **LabSound**: Implemented with similar functionality but with extensions.
 
 Parameters:
-- `type`: Both support waveform type selection
+- `type`: Both support waveform type selection (`CUSTOM` selects an attached `PeriodicWave`)
 - `frequency`: Both as AudioParam
 - `detune`: Both as AudioParam
+
+Custom waveforms:
+- `OscillatorNode::setPeriodicWave(std::shared_ptr<PeriodicWave>)` attaches a band-limited waveform and selects `CUSTOM`.
+- `AudioContext::createPeriodicWave(real, imag, disableNormalization)` or direct `PeriodicWave` construction.
+- `real`/`imag` Fourier coefficient arrays must be non-empty and equal length; `disableNormalization` leaves the Fourier coefficient scale unnormalized.
+- Standard oscillator types still use LabSound's PolyBLEP synthesis approximations rather than W3C PeriodicWave tables.
 
 LabSound additions:
 - `amplitude`: Controls output level (not in WebAudio)
@@ -232,9 +238,7 @@ These WebAudio nodes don't have direct equivalents in LabSound:
 
 4. **MediaStreamAudioSourceNode/MediaStreamAudioDestinationNode** - Web-specific nodes for working with the MediaStream API. These would need to be emulated in LabSound with custom implementations based on the target platform's audio capture and playback capabilities.
 
-5. **PeriodicWave** - Used in WebAudio for creating custom oscillator waveforms. LabSound may have equivalent functionality, but it's not explicitly represented in the current API. This could be a candidate for future implementation.
-
-6. **ScriptProcessorNode** - Deprecated in WebAudio and replaced by AudioWorkletNode. LabSound's `FunctionNode` provides similar capabilities with better performance.
+5. **ScriptProcessorNode** - Deprecated in WebAudio and replaced by AudioWorkletNode. LabSound's `FunctionNode` provides similar capabilities with better performance.
 
 ## LabSound-Specific Nodes (Extensions)
 

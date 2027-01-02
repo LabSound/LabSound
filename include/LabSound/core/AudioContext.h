@@ -33,6 +33,7 @@ class AudioScheduledSourceNode;
 class ContextGraphLock;
 class ContextRenderLock;
 class HRTFDatabaseLoader;
+class PeriodicWave;
 
 
 
@@ -274,6 +275,13 @@ public:
     std::shared_ptr<HRTFDatabaseLoader> hrtfDatabaseLoader() const;
 
     float sampleRate() const;
+
+    // W3C-style PeriodicWave factory bound to this context's sample rate.
+    std::shared_ptr<PeriodicWave> createPeriodicWave(const std::vector<float> & real,
+                                                     const std::vector<float> & imag,
+                                                     bool disableNormalization = false);
+    std::shared_ptr<PeriodicWave> createPeriodicWave(OscillatorType basicWaveform,
+                                                     bool disableNormalization = false);
 
     void setDestinationNode(std::shared_ptr<AudioDestinationNode> node);
     std::shared_ptr<AudioDestinationNode> destinationNode();
